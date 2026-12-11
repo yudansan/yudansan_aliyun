@@ -785,13 +785,70 @@ body {
 }
 
 @media (max-width: 680px) {
+  .container {
+    padding: 0 16px;
+  }
+
+  .header-inner {
+    height: auto;
+    min-height: 56px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .brand {
+    font-size: 0.9rem;
+  }
+
+  .header-meta {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .meta-divider,
+  .clock {
+    display: none;
+  }
+
+  .auth-actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .user-chip {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .btn-header,
+  .btn-header-ghost {
+    height: 34px;
+    padding: 0 12px;
+  }
+
   .main-content {
-    padding-top: 40px;
-    padding-bottom: 48px;
+    padding-top: 28px;
+    padding-bottom: 40px;
   }
 
   .hero {
-    margin-bottom: 36px;
+    margin-bottom: 28px;
+  }
+
+  .hero-title {
+    font-size: 1.55rem;
+    margin-bottom: 10px;
+  }
+
+  .hero-subtitle {
+    font-size: 0.9375rem;
   }
 
   .module-grid,
@@ -799,8 +856,77 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .meta-divider,
-  .clock {
+  .module-card {
+    padding: 18px;
+    gap: 14px;
+  }
+
+  .card-top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  /* 防止 iOS Safari 聚焦输入框时自动放大页面 */
+  .field-input {
+    font-size: 16px;
+    padding: 10px 12px;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    min-height: 40px;
+  }
+
+  .modal-backdrop {
+    padding: 14px;
+  }
+
+  .modal-card {
+    padding: 20px 18px;
+    border-radius: var(--radius-md);
+  }
+
+  .admin-main {
+    padding-top: 20px;
+    padding-bottom: 40px;
+  }
+
+  .admin-login-box {
+    margin: 20px auto;
+    padding: 20px 18px;
+  }
+
+  .tabs {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin-bottom: 16px;
+  }
+
+  .tabs::-webkit-scrollbar {
     display: none;
+  }
+
+  .panel-card {
+    padding: 16px;
+  }
+
+  .panel-header {
+    flex-wrap: wrap;
+  }
+
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+
+  .data-table {
+    min-width: 540px;
   }
 }

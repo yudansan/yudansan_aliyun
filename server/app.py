@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import subprocess
+import urllib.request
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -603,6 +604,111 @@ def trigger_deploy(user: dict = Depends(require_admin)):
         start_new_session=True,
     )
     return {"ok": True, "restarting": True, "need_restart": need_restart, "repos": results}
+
+
+
+QUOTA_RELAY_ENV_PATH = Path(os.environ.get("QUOTA_RELAY_ENV_FILE", "/opt/gemini-quota-relay/.env"))
+QUOTA_RELAY_DEFAULT_DATA = Path(
+    os.environ.get("QUOTA_RELAY_DATA_FILE", "/root/workspace/gemini-quota-widget/cloud-relay/data/latest_quota.json")
+)
+
+
+def _read_relay_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    if QUOTA_RELAY_ENV_PATH.is_file():
+        for line in QUOTA_RELAY_ENV_PATH.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip()
+    return env
+
+
+@app.get("/api/admin/quota-relay/status")
+def get_quota_relay_status(user: dict = Depends(require_admin)):
+    env = _read_relay_env()
+    token = env.get("RELAY_TOKEN", "")
+    data_file = Path(env.get("DATA_FILE", str(QUOTA_RELAY_DEFAULT_DATA)))
+
+    health = {"online": False, "hasSnapshot": False, "pushedAt": None}
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8787/health", timeout=2) as r:
+            h = json.loads(r.read().decode("utf-8"))
+            health = {
+                "online": h.get("status") == "ok",
+                "hasSnapshot": bool(h.get("hasSnapshot")),
+                "pushedAt": h.get("pushedAt"),
+            }
+    except Exception:
+        pass
+
+    snapshot = {"exists": False, "size": 0, "mtime": 0, "modelCount": 0}
+    if data_file.is_file():
+        st = data_file.stat()
+        model_count = 0
+        try:
+            raw = json.loads(data_file.read_text(encoding="utf-8"))
+            configs = (
+                raw.get("userStatus", {})
+                .get("cascadeModelConfigData", {})
+                .get("clientModelConfigs")
+            )
+            if isinstance(configs, list):
+                model_count = len(configs)
+            elif isinstance(raw.get("models"), dict):
+                model_count = len(raw["models"])
+            elif isinstance(raw.get("items"), list):
+                model_count = len(raw["items"])
+        except Exception:
+            pass
+        snapshot = {
+            "exists": True,
+            "size": st.st_size,
+            "mtime": int(st.st_mtime),
+            "modelCount": model_count,
+        }
+
+    return {
+        "configured": QUOTA_RELAY_ENV_PATH.is_file(),
+        "token": token,
+        "health": health,
+        "snapshot": snapshot,
+    }
+
+
+@app.put("/api/admin/quota-relay/token")
+async def update_quota_relay_token(request: Request, user: dict = Depends(require_admin)):
+    body = await request.json()
+    if body.get("generate"):
+        new_token = secrets.token_urlsafe(24)
+    else:
+        new_token = str(body.get("token", "")).strip()
+    if len(new_token) < 8:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="RELAY_TOKEN 长度至少 8 位")
+    if any(ch in new_token for ch in (chr(10), chr(13))):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="RELAY_TOKEN 不能包含换行符")
+
+    if not QUOTA_RELAY_ENV_PATH.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到中转配置文件")
+
+    lines = QUOTA_RELAY_ENV_PATH.read_text(encoding="utf-8").splitlines()
+    replaced = False
+    new_lines = []
+    for line in lines:
+        if line.strip().startswith("RELAY_TOKEN="):
+            new_lines.append(f"RELAY_TOKEN={new_token}")
+            replaced = True
+        else:
+            new_lines.append(line)
+    if not replaced:
+        new_lines.append(f"RELAY_TOKEN={new_token}")
+    QUOTA_RELAY_ENV_PATH.write_text(chr(10).join(new_lines) + chr(10), encoding="utf-8")
+
+    res = subprocess.run(["systemctl", "restart", "gemini-quota-relay"], capture_output=True, text=True, timeout=15)
+    if res.returncode != 0:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"重启中转服务失败: {res.stderr.strip()}")
+    return {"ok": True, "token": new_token}
 
 
 # ---------- Admin: Modules & Settings ----------

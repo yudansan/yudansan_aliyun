@@ -262,6 +262,45 @@ async function refreshDeployStatus() {
   } catch (_) {}
 }
 
+
+function updateRelayCmd(token) {
+  const pushUrl = `${window.location.origin}/quota-relay/push`;
+  const pullUrl = `${window.location.origin}/quota-relay/quota`;
+  const pushEl = document.getElementById("relay-push-url");
+  const pullEl = document.getElementById("relay-pull-url");
+  const cmdEl = document.getElementById("relay-install-cmd");
+  if (pushEl) pushEl.value = pushUrl;
+  if (pullEl) pullEl.value = pullUrl;
+  if (cmdEl) {
+    cmdEl.value = `.\\pc-bridge\\install_windows_task.ps1 -RelayUrl "${pushUrl}" -RelayToken "${token || ""}"`;
+  }
+}
+
+async function refreshQuotaRelayStatus() {
+  try {
+    const res = await apiJson("/api/admin/quota-relay/status");
+    const hEl = document.getElementById("relay-health-text");
+    const sEl = document.getElementById("relay-snapshot-text");
+    const tEl = document.getElementById("relay-token-input");
+    if (hEl) {
+      hEl.textContent = res.health?.online ? "运行中（127.0.0.1:8787）" : "未连接或已停止";
+    }
+    if (sEl) {
+      const snap = res.snapshot || {};
+      if (!snap.exists) {
+        sEl.textContent = "尚未推送快照";
+      } else {
+        const kb = (snap.size / 1024).toFixed(1);
+        const dt = new Date(snap.mtime * 1000).toLocaleString("zh-CN", { hour12: false });
+        const mc = snap.modelCount ? ` · ${snap.modelCount} 个模型` : "";
+        sEl.textContent = `已缓存 · ${kb} KB${mc} · ${dt}`;
+      }
+    }
+    if (tEl) tEl.value = res.token || "";
+    updateRelayCmd(res.token || "");
+  } catch (_) {}
+}
+
 async function loadAdminData() {
   const portal = await apiJson("/api/portal");
   document.getElementById("set-siteTitle").value = portal.siteTitle || "";
@@ -283,7 +322,8 @@ async function loadAdminData() {
     renderUsersTable();
     document.getElementById("panel-thmap-data").hidden = false;
     document.getElementById("panel-deploy").hidden = false;
-    await Promise.all([refreshThMapStatus(), refreshDeployStatus()]);
+    document.getElementById("panel-quota-relay").hidden = false;
+    await Promise.all([refreshThMapStatus(), refreshDeployStatus(), refreshQuotaRelayStatus()]);
   }
 }
 
@@ -514,6 +554,56 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       btn.disabled = false;
     }
+  });
+
+
+  document.getElementById("relay-refresh-btn")?.addEventListener("click", () => {
+    refreshQuotaRelayStatus();
+  });
+
+  document.getElementById("relay-token-input")?.addEventListener("input", (e) => {
+    updateRelayCmd(e.target.value.trim());
+  });
+
+  document.getElementById("relay-copy-cmd-btn")?.addEventListener("click", async () => {
+    const cmd = document.getElementById("relay-install-cmd")?.value || "";
+    const okEl = document.getElementById("relay-success");
+    const errEl = document.getElementById("relay-error");
+    setMsg(errEl, "");
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setMsg(okEl, "已复制安装命令到剪贴板。");
+    } catch {
+      setMsg(errEl, "复制失败，请手动选中命令框复制。");
+    }
+  });
+
+  async function submitRelayToken(payload) {
+    const errEl = document.getElementById("relay-error");
+    const okEl = document.getElementById("relay-success");
+    setMsg(errEl, "");
+    setMsg(okEl, "");
+    try {
+      const res = await apiJson("/api/admin/quota-relay/token", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      document.getElementById("relay-token-input").value = res.token;
+      updateRelayCmd(res.token);
+      setMsg(okEl, "RELAY_TOKEN 已更新并重启中转服务，请同步更新电脑端和手机端密钥。");
+      await refreshQuotaRelayStatus();
+    } catch (err) {
+      setMsg(errEl, err.message);
+    }
+  }
+
+  document.getElementById("relay-save-token-btn")?.addEventListener("click", () => {
+    const token = (document.getElementById("relay-token-input")?.value || "").trim();
+    submitRelayToken({ token });
+  });
+
+  document.getElementById("relay-gen-token-btn")?.addEventListener("click", () => {
+    submitRelayToken({ generate: true });
   });
 
   document.getElementById("password-form")?.addEventListener("submit", async (e) => {

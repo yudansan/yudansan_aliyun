@@ -193,6 +193,45 @@
           </div>
         </div>
 
+
+        <!-- Gemini 额度中转推送设置 -->
+        <div class="panel-card" id="panel-quota-relay" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Gemini 额度中转推送（Quota Relay）</h2>
+              <p class="panel-desc">管理云端额度中转服务的访问密钥（RELAY_TOKEN）、快照状态与电脑端定时推送命令。</p>
+            </div>
+            <button type="button" class="btn-secondary" id="relay-refresh-btn">刷新状态</button>
+          </div>
+          <div class="form-stack">
+            <p class="field-label">中转服务状态：<span id="relay-health-text">加载中...</span></p>
+            <p class="field-label">最新额度快照：<span id="relay-snapshot-text">加载中...</span></p>
+            <label class="field">
+              <span class="field-label">电脑端推送地址（POST）</span>
+              <input type="text" id="relay-push-url" class="field-input" readonly />
+            </label>
+            <label class="field">
+              <span class="field-label">手机端拉取地址（GET）</span>
+              <input type="text" id="relay-pull-url" class="field-input" readonly />
+            </label>
+            <label class="field">
+              <span class="field-label">访问密钥（RELAY_TOKEN，修改后会自动重启中转服务）</span>
+              <input type="text" id="relay-token-input" class="field-input" placeholder="至少 8 位字符" />
+            </label>
+            <label class="field">
+              <span class="field-label">Windows 电脑端一键安装定时推送命令（每 15 分钟）</span>
+              <textarea id="relay-install-cmd" class="field-input" rows="2" readonly></textarea>
+            </label>
+            <p class="form-error" id="relay-error" hidden></p>
+            <p class="form-success" id="relay-success" hidden></p>
+            <div class="modal-actions">
+              <button type="button" class="btn-secondary" id="relay-copy-cmd-btn">复制安装命令</button>
+              <button type="button" class="btn-secondary" id="relay-gen-token-btn">随机生成新 Token</button>
+              <button type="button" class="btn-primary" id="relay-save-token-btn">保存 Token 并重启中转</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 修改密码 -->
         <div class="panel-card" id="panel-password" hidden>
           <div class="panel-header">
@@ -332,6 +371,6 @@
     </div>
   </div>
 
-  <script src="./assets/admin.js?v=40261211-4" defer></script>
+  <script src="./assets/admin.js?v=40261211-5" defer></script>
 </body>
 </html>

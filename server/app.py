@@ -219,6 +219,8 @@ def serve_welcome_gesture():
 
 @app.get("/admin", include_in_schema=False)
 @app.get("/admin.html", include_in_schema=False)
+@app.get("/portal/admin", include_in_schema=False)
+@app.get("/portal/admin.html", include_in_schema=False)
 def serve_admin():
     return FileResponse(str(ROOT_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
 

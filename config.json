@@ -43,6 +43,16 @@
       "description": "实时监控云主机 CPU、内存、磁盘、网络吞吐、核心负载与 Top 进程状态。",
       "url": "/monitor/",
       "hint": "内置采集器（psutil / procfs），可在管理后台切换公开或仅登录可见"
+    },
+    {
+      "id": "mod-welcome",
+      "name": "3D 樱花欢迎页",
+      "tag": "Sakura Crossing",
+      "status": "active",
+      "visibility": "public",
+      "description": "基于 Three.js 的三渲二日本樱花铁道街道独立欢迎页，支持自由漫步与快捷导航。",
+      "url": "/welcome/",
+      "hint": "独立静态页面，可直接作为对外展示入口或书签收藏"
     }
   ]
 }

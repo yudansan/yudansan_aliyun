@@ -63,7 +63,9 @@ app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=life
 async def cache_control_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/assets/") or path.startswith("/th-map/assets/"):
+    if path.startswith("/welcome/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path.startswith("/assets/") or path.startswith("/th-map/assets/"):
         if request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
@@ -175,9 +177,15 @@ def require_admin(user: dict = Depends(require_user)) -> dict:
 # ---------- Page Routes ----------
 @app.get("/", include_in_schema=False)
 def serve_index():
-    return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
+    return RedirectResponse(url="/welcome/", status_code=307)
 
 
+@app.get("/portal", include_in_schema=False)
+def redirect_portal():
+    return RedirectResponse(url="/portal/", status_code=307)
+
+
+@app.get("/portal/", include_in_schema=False)
 @app.get("/index.html", include_in_schema=False)
 def serve_index_html():
     return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
@@ -198,6 +206,28 @@ def redirect_monitor():
 @app.get("/monitor.html", include_in_schema=False)
 def serve_monitor():
     return FileResponse(str(ROOT_DIR / "monitor.html"), headers={"Cache-Control": "no-store"})
+
+
+# ---------- Standalone 3D Welcome Page ----------
+WELCOME_DIR = (ROOT_DIR / "welcome").resolve()
+if (WELCOME_DIR / "assets").exists():
+    app.mount("/welcome/assets", StaticFiles(directory=str(WELCOME_DIR / "assets")), name="welcome-assets")
+if (WELCOME_DIR / "audio").exists():
+    app.mount("/welcome/audio", StaticFiles(directory=str(WELCOME_DIR / "audio")), name="welcome-audio")
+
+
+@app.get("/welcome", include_in_schema=False)
+def redirect_welcome():
+    return RedirectResponse(url="/welcome/", status_code=307)
+
+
+@app.get("/welcome/", include_in_schema=False)
+@app.get("/welcome/index.html", include_in_schema=False)
+def serve_welcome():
+    index_file = WELCOME_DIR / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Welcome page not found")
+    return FileResponse(str(index_file), headers={"Cache-Control": "no-store"})
 
 
 # ---------- TH Map Pages & Data ----------

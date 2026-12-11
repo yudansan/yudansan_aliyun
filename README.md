@@ -16,9 +16,10 @@
 
 ```
 yudansan_aliyun/
-├─ index.html           # 门户欢迎页
+├─ index.html           # 服务导航门户（/portal/）
 ├─ admin.html           # 在线管理后台
 ├─ monitor.html         # 云服务器监控页（/monitor/）
+├─ welcome/index.html   # 轻量 3D 星尘圣诞树欢迎页（默认首页 / 与 /welcome/）
 ├─ config.json          # 首次启动时的默认种子配置
 ├─ assets/
 │  ├─ style.css         # 浅色极简主题样式

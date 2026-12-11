@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Cloud Portal 轻量级 3D 星尘圣诞树欢迎页" />
+  <title>欢迎 · Cloud Portal</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3' y='3' width='8' height='8' rx='2' fill='%23f59e0b'/%3E%3Crect x='13' y='3' width='8' height='8' rx='2' fill='%23fde68a'/%3E%3Crect x='3' y='13' width='8' height='8' rx='2' fill='%23fde68a'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2' fill='%23ef4444'/%3E%3C/svg%3E"
+  />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #scene:active { cursor: grabbing; }
+
+    .top-bar {
+      position: fixed;
+      top: 18px;
+      left: 22px;
+      right: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .brand-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: #f1f5f9;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 10px #34d399;
+    }
+
+    .controls {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .chip-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, 0.56);
+      color: #e2e8f0;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .chip-btn:hover {
+      background: rgba(30, 41, 59, 0.78);
+      border-color: rgba(255, 255, 255, 0.34);
+      transform: translateY(-1px);
+    }
+    .chip-btn.active {
+      border-color: rgba(251, 191, 36, 0.75);
+      color: #fde68a;
+    }
+
+    .welcome-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      width: min(460px, calc(100vw - 32px));
+      padding: 20px 24px;
+      border-radius: 20px;
+      background: rgba(10, 16, 30, 0.58);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      text-align: center;
+      z-index: 10;
+    }
+
+    .welcome-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #fbbf24;
+      margin-bottom: 6px;
+    }
+
+    .welcome-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .welcome-desc {
+      font-size: 13px;
+      line-height: 1.55;
+      color: rgba(226, 232, 240, 0.8);
+      margin-bottom: 16px;
+    }
+
+    .welcome-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-enter {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 22px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(239, 68, 68, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .btn-enter:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+      box-shadow: 0 10px 28px rgba(239, 68, 68, 0.48);
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    @media (max-width: 480px) {
+      .welcome-dock {
+        bottom: 16px;
+        padding: 16px 18px;
+      }
+      .welcome-title { font-size: 19px; }
+      .top-bar { top: 12px; left: 12px; right: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header class="top-bar">
+    <div class="brand-pill">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>Cloud Portal</span>
+    </div>
+    <div class="controls">
+      <button class="chip-btn active" data-theme="warm">金红暖冬</button>
+      <button class="chip-btn" data-theme="ice">冰蓝星夜</button>
+      <button class="chip-btn" data-theme="sakura">粉樱初雪</button>
+    </div>
+  </header>
+
+  <section class="welcome-dock" aria-label="欢迎卡片">
+    <div class="welcome-kicker">Season's Greetings · 2026</div>
+    <h1 class="welcome-title">欢迎来到 Cloud Portal</h1>
+    <p class="welcome-desc">
+      拖动旋转视角，点击「散开星尘」体验粒子聚散。
+    </p>
+    <div class="welcome-actions">
+      <a href="/portal/" class="btn-enter">进入服务导航门户 →</a>
+      <button type="button" class="btn-ghost" id="toggle-scatter-btn">散开星尘</button>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const scatterBtn = document.getElementById('toggle-scatter-btn');
+      const themeBtns = document.querySelectorAll('[data-theme]');
+
+      const THEMES = {
+        warm: {
+          bgTop: '#080c18',
+          bgBottom: '#130b16',
+          star: '#fde047',
+          tree: ['#fbbf24', '#f59e0b', '#ef4444', '#34d399', '#fef3c7'],
+          snow: 'rgba(255, 250, 240, 0.72)'
+        },
+        ice: {
+          bgTop: '#050a18',
+          bgBottom: '#0c1b33',
+          star: '#e0f2fe',
+          tree: ['#38bdf8', '#818cf8', '#22d3ee', '#e0f2fe', '#a5b4fc'],
+          snow: 'rgba(224, 242, 254, 0.78)'
+        },
+        sakura: {
+          bgTop: '#0f0916',
+          bgBottom: '#1e1024',
+          star: '#fbcfe8',
+          tree: ['#f472b6', '#fb7185', '#f9a8d4', '#fde68a', '#fff1f2'],
+          snow: 'rgba(255, 228, 238, 0.76)'
+        }
+      };
+
+      let currentTheme = THEMES.warm;
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let scattered = false;
+      let rotY = 0;
+      let targetRotOffset = 0;
+      let dragStartX = 0;
+      let isDragging = false;
+      let tiltX = 0.08;
+      let targetTiltX = 0.08;
+
+      const TREE_COUNT = 820;
+      const RING_COUNT = 140;
+      const SNOW_COUNT = 90;
+
+      const particles = [];
+      const snow = [];
+
+      function rand(min, max) {
+        return Math.random() * (max - min) + min;
+      }
+
+      function initParticles() {
+        particles.length = 0;
+
+        for (let i = 0; i < TREE_COUNT; i++) {
+          const t = i / TREE_COUNT;
+          const angle = t * Math.PI * 26 + rand(-0.22, 0.22);
+          const radius = (Math.pow(t, 0.88) * 185) + rand(-10, 10);
+          const y = (t - 0.54) * 380;
+
+          const scatterTheta = rand(0, Math.PI * 2);
+          const scatterPhi = Math.acos(rand(-1, 1));
+          const scatterR = rand(180, 460);
+
+          particles.push({
+            tx: Math.cos(angle) * radius,
+            ty: y,
+            tz: Math.sin(angle) * radius,
+            sx: Math.sin(scatterPhi) * Math.cos(scatterTheta) * scatterR,
+            sy: Math.cos(scatterPhi) * scatterR * 0.75 - 20,
+            sz: Math.sin(scatterPhi) * Math.sin(scatterTheta) * scatterR,
+            x: 0,
+            y: 0,
+            z: 0,
+            size: rand(1.4, 3.3),
+            phase: rand(0, Math.PI * 2),
+            speed: rand(1.2, 3.0),
+            colorIdx: Math.floor(Math.random() * 5)
+          });
+        }
+
+        for (let i = 0; i < RING_COUNT; i++) {
+          const angle = (i / RING_COUNT) * Math.PI * 2 + rand(-0.08, 0.08);
+          const radius = rand(140, 235);
+          particles.push({
+            tx: Math.cos(angle) * radius,
+            ty: 188 + rand(-6, 6),
+            tz: Math.sin(angle) * radius,
+            sx: Math.cos(angle) * rand(280, 520),
+            sy: rand(-160, 200),
+            sz: Math.sin(angle) * rand(280, 520),
+            x: 0,
+            y: 0,
+            z: 0,
+            size: rand(1.1, 2.2),
+            phase: rand(0, Math.PI * 2),
+            speed: rand(1.0, 2.2),
+            colorIdx: Math.floor(Math.random() * 5)
+          });
+        }
+
+        for (const p of particles) {
+          p.x = p.tx;
+          p.y = p.ty;
+          p.z = p.tz;
+        }
+      }
+
+      function initSnow() {
+        snow.length = 0;
+        for (let i = 0; i < SNOW_COUNT; i++) {
+          snow.push({
+            x: rand(0, width || 1200),
+            y: rand(0, height || 800),
+            r: rand(0.9, 2.4),
+            vy: rand(0.45, 1.35),
+            vx: rand(-0.35, 0.35),
+            phase: rand(0, Math.PI * 2)
+          });
+        }
+      }
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (snow.length === 0) initSnow();
+      }
+
+      function drawStar(cx, cy, outerR, innerR, color, pulse) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 18 + pulse * 10;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function render(now) {
+        const t = now * 0.001;
+
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, currentTheme.bgTop);
+        grad.addColorStop(1, currentTheme.bgBottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.fillStyle = currentTheme.snow;
+        for (const s of snow) {
+          s.y += s.vy;
+          s.x += s.vx + Math.sin(t + s.phase) * 0.25;
+          if (s.y > height + 6) { s.y = -6; s.x = rand(0, width); }
+          if (s.x > width + 6) s.x = -6;
+          if (s.x < -6) s.x = width + 6;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (!isDragging) {
+          rotY += 0.0055;
+        }
+        rotY += targetRotOffset;
+        targetRotOffset *= 0.9;
+        tiltX += (targetTiltX - tiltX) * 0.06;
+
+        const cosY = Math.cos(rotY);
+        const sinY = Math.sin(rotY);
+        const cosX = Math.cos(tiltX);
+        const sinX = Math.sin(tiltX);
+
+        const scaleFactor = Math.min(width, height) / 760;
+        const fov = 560;
+        const centerX = width * 0.5;
+        const centerY = height * 0.44;
+
+        const projected = [];
+        const ease = scattered ? 0.055 : 0.08;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const gx = scattered ? p.sx : p.tx;
+          const gy = scattered ? p.sy : p.ty;
+          const gz = scattered ? p.sz : p.tz;
+
+          p.x += (gx - p.x) * ease;
+          p.y += (gy - p.y) * ease;
+          p.z += (gz - p.z) * ease;
+
+          const rx = p.x * cosY - p.z * sinY;
+          const rz = p.x * sinY + p.z * cosY;
+          const ry = p.y * cosX - rz * sinX;
+          const fz = p.y * sinX + rz * cosX;
+
+          const dist = fov + fz * scaleFactor;
+          if (dist <= 40) continue;
+          const perspective = fov / dist;
+
+          projected.push({
+            sx: centerX + rx * scaleFactor * perspective,
+            sy: centerY + ry * scaleFactor * perspective,
+            z: fz,
+            r: Math.max(0.7, p.size * perspective * (0.75 + scaleFactor * 0.35)),
+            alpha: Math.min(1, Math.max(0.22, 0.5 + 0.5 * Math.sin(t * p.speed + p.phase))),
+            color: currentTheme.tree[p.colorIdx]
+          });
+        }
+
+        projected.sort((a, b) => b.z - a.z);
+
+        for (let i = 0; i < projected.length; i++) {
+          const item = projected[i];
+          ctx.globalAlpha = item.alpha;
+          ctx.fillStyle = item.color;
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy, item.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        if (!scattered) {
+          const topY = -216;
+          const ry = topY * cosX;
+          const fz = topY * sinX;
+          const perspective = fov / (fov + fz * scaleFactor);
+          const starX = centerX;
+          const starY = centerY + ry * scaleFactor * perspective;
+          const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+          drawStar(starX, starY, (12 + pulse * 2.5) * Math.max(0.8, scaleFactor), 5.2 * Math.max(0.8, scaleFactor), currentTheme.star, pulse);
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        dragStartX = e.clientX;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (isDragging) {
+          const dx = e.clientX - dragStartX;
+          dragStartX = e.clientX;
+          targetRotOffset = dx * 0.008;
+        }
+        const ny = (e.clientY / Math.max(1, height) - 0.5) * 0.22;
+        targetTiltX = 0.08 + ny;
+      });
+      window.addEventListener('pointerup', () => {
+        isDragging = false;
+      });
+
+      scatterBtn.addEventListener('click', () => {
+        scattered = !scattered;
+        scatterBtn.textContent = scattered ? '聚合成树' : '散开星尘';
+      });
+
+      themeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          themeBtns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentTheme = THEMES[btn.dataset.theme] || THEMES.warm;
+        });
+      });
+
+      window.addEventListener('resize', resize);
+      resize();
+      initParticles();
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>

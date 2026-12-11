@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -20,7 +20,7 @@ from server.auth import (
     verify_password,
     verify_session_token,
 )
-from server.db import ROOT_DIR, get_conn, get_data_dir, init_db, utc_now_iso
+from server.db import ROOT_DIR, get_conn, get_data_dir, get_th_map_data_dir, get_th_map_dir, init_db, utc_now_iso
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 SECRET_KEY: bytes = b""
@@ -41,11 +41,13 @@ app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=life
 async def cache_control_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/assets/"):
+    if path.startswith("/assets/") or path.startswith("/th-map/assets/"):
         if request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["Cache-Control"] = "no-cache"
+    elif path.startswith("/th-map/data/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     elif path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -88,6 +90,7 @@ class SiteSettingsPayload(BaseModel):
     headline: str = Field(..., min_length=1, max_length=120)
     subtitle: str = Field(default="", max_length=400)
     footerNote: str = Field(default="", max_length=200)
+    thMapDataBaseUrl: str = Field(default="/th-map/data", max_length=500)
 
 
 class UserCreatePayload(BaseModel):
@@ -157,6 +160,74 @@ def serve_index_html():
 @app.get("/admin.html", include_in_schema=False)
 def serve_admin():
     return FileResponse(str(ROOT_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
+
+
+# ---------- TH Map Pages & Data ----------
+def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: str = ""):
+    root_dir = get_th_map_dir().resolve()
+    base_dir = (root_dir / subdir).resolve() if subdir else root_dir
+    target = (base_dir / rel_path).resolve()
+    if not target.is_relative_to(base_dir) or not target.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"未找到 th_map 文件（{rel_path}），请确认 TH_MAP_DIR={root_dir} 已挂载或克隆 th_map 项目",
+        )
+    return FileResponse(str(target), headers={"Cache-Control": cache_control})
+
+
+@app.get("/th-map", include_in_schema=False)
+def redirect_th_map():
+    return RedirectResponse(url="/th-map/", status_code=307)
+
+
+@app.get("/th-map/", include_in_schema=False)
+@app.get("/th-map/index.html", include_in_schema=False)
+def serve_th_map_index():
+    return _serve_th_map_file("index.html")
+
+
+@app.get("/th-map/transfers.html", include_in_schema=False)
+def serve_th_map_transfers():
+    return _serve_th_map_file("transfers.html")
+
+
+@app.get("/th-map/assets/{asset_path:path}", include_in_schema=False)
+def serve_th_map_asset(asset_path: str):
+    return _serve_th_map_file(asset_path, cache_control="no-cache", subdir="assets")
+
+
+@app.get("/th-map/data/{filename}", include_in_schema=False)
+def serve_th_map_data(filename: str):
+    if filename not in {"servers.json", "transfer_flows.json"}:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    data_dir = get_th_map_data_dir()
+    file_path = data_dir / filename
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"数据文件 {filename} 尚未上传，请上传至服务器目录 {data_dir}",
+        )
+    return FileResponse(
+        str(file_path),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/api/th-map/config")
+def get_th_map_config():
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT value FROM site_settings WHERE key = 'thMapDataBaseUrl'"
+        ).fetchone()
+    raw_url = row["value"].strip() if row and row["value"] else ""
+    base_url = (raw_url or "/th-map/data").rstrip("/")
+    return {
+        "dataBaseUrl": base_url,
+        "serversUrl": f"{base_url}/servers.json",
+        "transferFlowsUrl": f"{base_url}/transfer_flows.json",
+        "dataDir": str(get_th_map_data_dir()),
+    }
 
 
 # ---------- Public / Portal API ----------
@@ -336,11 +407,12 @@ def admin_delete_module(module_id: str, _: dict = Depends(require_admin)):
 @app.put("/api/admin/settings")
 def admin_update_settings(body: SiteSettingsPayload, _: dict = Depends(require_admin)):
     data = body.model_dump()
+    data["thMapDataBaseUrl"] = (data.get("thMapDataBaseUrl") or "").strip().rstrip("/") or "/th-map/data"
     with get_conn() as conn:
         for k, v in data.items():
             conn.execute(
                 "INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (k, v.strip()),
+                (k, str(v).strip()),
             )
     return {"ok": True}
 

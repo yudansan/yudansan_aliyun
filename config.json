@@ -4,15 +4,17 @@
   "headline": "欢迎访问外部服务入口",
   "subtitle": "统一入口门户，当前处于初始化阶段。后续新增的数据看板、业务工具与内部服务将陆续接入此处。",
   "footerNote": "Cloud Entry Portal · Ready for Nginx / Docker",
+  "thMapDataBaseUrl": "/th-map/data",
   "modules": [
     {
       "id": "mod-analytics",
       "name": "数据监控看板",
-      "tag": "预留入口",
-      "status": "reserved",
-      "description": "用于接入各类业务态势监控、指标看板与数据分析页面。",
-      "url": "",
-      "hint": "可在 config.json 中配置 url 并把 status 改为 active 即可启用"
+      "tag": "TH 生图监控",
+      "status": "active",
+      "visibility": "public",
+      "description": "TH 合服后主服态势监控：本周 PvP 烈度、DAU 两周同比、服务器实力与转服聚类。",
+      "url": "/th-map/",
+      "hint": "数据文件 servers.json / transfer_flows.json 可定期上传至服务器 data/th_map 目录"
     },
     {
       "id": "mod-tools",

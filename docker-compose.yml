@@ -7,9 +7,14 @@ services:
       - "80:80"
     volumes:
       - ./data:/app/data
+      # 外部 th_map 项目目录（与 yudansan_aliyun 同级放置，或通过 TH_MAP_HOST_DIR 指定）
+      - ${TH_MAP_HOST_DIR:-../th_map}:/app/th-map:ro
     environment:
       # 首次启动时若数据库为空，将自动创建以下管理员账号（建议修改默认密码）
       PORTAL_ADMIN_USER: ${PORTAL_ADMIN_USER:-admin}
       PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-Admin@123456}
       # 留空则自动生成并持久化到 ./data/.secret_key
       PORTAL_SECRET_KEY: ${PORTAL_SECRET_KEY:-}
+      TH_MAP_DIR: /app/th-map
+      # TH Map 数据目录（对应宿主机 ./data/th_map，可定期通过 FTP/SFTP 上传 servers.json 与 transfer_flows.json）
+      TH_MAP_DATA_DIR: ${TH_MAP_DATA_DIR:-/app/data/th_map}

@@ -235,6 +235,8 @@ async function loadAdminData() {
   document.getElementById("set-headline").value = portal.headline || "";
   document.getElementById("set-subtitle").value = portal.subtitle || "";
   document.getElementById("set-footerNote").value = portal.footerNote || "";
+  const thMapInput = document.getElementById("set-thMapDataBaseUrl");
+  if (thMapInput) thMapInput.value = portal.thMapDataBaseUrl || "/th-map/data";
 
   if (currentUser && currentUser.role === "admin") {
     const [modRes, usrRes] = await Promise.all([
@@ -399,7 +401,8 @@ document.addEventListener("DOMContentLoaded", () => {
           brandName: document.getElementById("set-brandName").value.trim(),
           headline: document.getElementById("set-headline").value.trim(),
           subtitle: document.getElementById("set-subtitle").value.trim(),
-          footerNote: document.getElementById("set-footerNote").value.trim()
+          footerNote: document.getElementById("set-footerNote").value.trim(),
+          thMapDataBaseUrl: (document.getElementById("set-thMapDataBaseUrl")?.value || "").trim() || "/th-map/data"
         })
       });
       setMsg(okEl, "站点设置已保存，门户首页刷新即可生效。");

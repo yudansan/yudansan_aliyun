@@ -2,7 +2,9 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORTAL_DATA_DIR=/app/data
+    PORTAL_DATA_DIR=/app/data \
+    TH_MAP_DIR=/app/th-map \
+    TH_MAP_DATA_DIR=/app/data/th_map
 
 WORKDIR /app
 
@@ -13,7 +15,7 @@ COPY server/ ./server/
 COPY assets/ ./assets/
 COPY index.html admin.html config.json ./
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/data/th_map /app/th-map
 
 EXPOSE 80
 

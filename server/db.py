@@ -28,6 +28,20 @@ def get_db_path() -> Path:
     return get_data_dir() / "portal.db"
 
 
+def get_th_map_dir() -> Path:
+    raw = os.environ.get("TH_MAP_DIR", "").strip()
+    if raw:
+        return Path(raw)
+    return ROOT_DIR.parent / "th_map"
+
+
+def get_th_map_data_dir() -> Path:
+    raw = os.environ.get("TH_MAP_DATA_DIR", "").strip()
+    if raw:
+        return Path(raw)
+    return get_data_dir() / "th_map"
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -117,12 +131,20 @@ def init_db() -> None:
                     "统一入口门户，当前处于初始化阶段。后续新增的数据看板、业务工具与内部服务将陆续接入此处。",
                 ),
                 "footerNote": seed_cfg.get("footerNote", "Cloud Entry Portal · Ready for Docker / FastAPI"),
+                "thMapDataBaseUrl": seed_cfg.get("thMapDataBaseUrl", "/th-map/data"),
             }
             for k, v in defaults.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)",
                     (k, str(v)),
                 )
+        else:
+            conn.execute(
+                "INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)",
+                ("thMapDataBaseUrl", str(seed_cfg.get("thMapDataBaseUrl", "/th-map/data"))),
+            )
+
+        get_th_map_data_dir().mkdir(parents=True, exist_ok=True)
 
         if modules_count == 0:
             seed_modules = seed_cfg.get("modules", [])
@@ -145,3 +167,15 @@ def init_db() -> None:
                         idx,
                     ),
                 )
+        else:
+            conn.execute(
+                """
+                UPDATE modules
+                SET tag = 'TH 生图监控',
+                    status = 'active',
+                    description = 'TH 合服后主服态势监控：本周 PvP 烈度、DAU 两周同比、服务器实力与转服聚类。',
+                    url = '/th-map/',
+                    hint = '数据文件 servers.json / transfer_flows.json 可定期上传至服务器 data/th_map 目录'
+                WHERE id = 'mod-analytics' AND status = 'reserved' AND (url IS NULL OR url = '')
+                """
+            )

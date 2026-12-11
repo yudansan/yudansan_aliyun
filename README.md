@@ -128,3 +128,32 @@ cp data/portal.db data/portal.db.bak.$(date +%F)
 pip install -r requirements.txt
 uvicorn server.app:app --reload --port 8000
 ```
+
+---
+
+## TH Map（主服态势图）接入与数据配置
+
+本项目不内嵌 `th_map` 源码，而是通过外部目录挂载/引用独立的 `th_map` 仓库（默认读取同级目录 `../th_map`，或通过 `TH_MAP_DIR` / `TH_MAP_HOST_DIR` 指定），并挂载在 `/th-map/`（态势图）与 `/th-map/transfers.html`（转服聚类图）。
+
+### 1. 云服务器目录准备
+
+```bash
+# 在同一个父目录下分别克隆两个仓库（yudansan_aliyun 与 th_map 保持同级）
+git clone https://github.com/yudansan/yudansan_aliyun.git
+git clone https://github.com/yudansan/th_map.git
+cd yudansan_aliyun
+docker compose up -d --build
+```
+
+### 2. 数据上传目录（FTP / SFTP）
+
+- 服务启动时会自动创建数据目录：`./data/th_map/`（容器内为 `/app/data/th_map`，可通过环境变量 `TH_MAP_DATA_DIR` 自定义）。
+- 后续只需通过 FTP / SFTP 将本地生成的以下两个文件定期上传至云服务器 `yudansan_aliyun/data/th_map/` 目录即可（**无需重启容器**）：
+  - `servers.json`
+  - `transfer_flows.json`
+
+### 3. 数据地址配置
+
+- **后端数据源目录**：在 `docker-compose.yml` 中通过 `TH_MAP_DATA_DIR` 配置（默认 `/app/data/th_map`）。
+- **前端请求基地址**：默认请求 `/th-map/data`（即 `/th-map/data/servers.json` 与 `/th-map/data/transfer_flows.json`）。如需切换为外部 CDN/OSS 地址或其他路径，可直接登录 `/admin.html` → **「站点设置」** → 修改 **「TH Map 数据基地址（`thMapDataBaseUrl`）」** 并保存，前端会自动从 `/api/th-map/config` 读取最新地址。
+

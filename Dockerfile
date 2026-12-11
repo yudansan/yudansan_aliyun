@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY server/ ./server/
 COPY assets/ ./assets/
-COPY index.html admin.html config.json ./
+COPY index.html admin.html monitor.html config.json ./
 
 RUN mkdir -p /app/data /app/data/th_map /app/th-map
 

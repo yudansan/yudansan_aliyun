@@ -36,12 +36,13 @@
     },
     {
       "id": "mod-custom",
-      "name": "自定义扩展模块",
-      "tag": "待配置",
-      "status": "reserved",
-      "description": "预留扩展槽位，按需新增任意 Web 应用或微服务入口。",
-      "url": "",
-      "hint": "在 config.json 的 modules 数组中追加或修改条目"
+      "name": "云服务器监控",
+      "tag": "实时运维",
+      "status": "active",
+      "visibility": "public",
+      "description": "实时监控云主机 CPU、内存、磁盘、网络吞吐、核心负载与 Top 进程状态。",
+      "url": "/monitor/",
+      "hint": "内置采集器（psutil / procfs），可在管理后台切换公开或仅登录可见"
     }
   ]
 }

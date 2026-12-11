@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="云服务器实时状态监控：CPU、内存、磁盘、网络吞吐、核心负载与进程概览。" />
+  <title>云服务器监控 · Cloud Portal</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3' y='3' width='8' height='8' rx='2' fill='%232563eb'/%3E%3Crect x='13' y='3' width='8' height='8' rx='2' fill='%2393c5fd'/%3E%3Crect x='3' y='13' width='8' height='8' rx='2' fill='%2393c5fd'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2' fill='%232563eb'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/assets/style.css?v=20261211-3" />
+  <link rel="stylesheet" href="/assets/monitor.css?v=20261211-3" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="container monitor-container header-inner">
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" />
+              <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.35" />
+              <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.35" />
+              <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-name">Cloud Portal · 服务器监控</span>
+        </a>
+
+        <div class="header-meta">
+          <span class="status-indicator" id="monitor-status-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="monitor-status-text">连接中</span>
+          </span>
+          <span class="meta-divider" aria-hidden="true"></span>
+          <label class="interval-picker" for="refresh-interval">
+            <span>刷新</span>
+            <select id="refresh-interval" class="interval-select">
+              <option value="3000">3s</option>
+              <option value="5000" selected>5s</option>
+              <option value="10000">10s</option>
+              <option value="0">暂停</option>
+            </select>
+          </label>
+          <button type="button" class="btn-header" id="refresh-now-btn">立即刷新</button>
+          <a href="/" class="btn-header-ghost">返回入口</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container monitor-container monitor-main">
+      <!-- Auth / Error Notice -->
+      <div class="monitor-banner" id="monitor-banner" hidden>
+        <div class="monitor-banner-text">
+          <strong id="banner-title">需要登录</strong>
+          <p id="banner-desc">当前监控模块设置为仅登录后可见，请先返回入口首页登录。</p>
+        </div>
+        <a href="/" class="btn-primary">返回首页登录</a>
+      </div>
+
+      <div id="monitor-content">
+        <!-- Top System Summary Strip -->
+        <section class="monitor-hero">
+          <div>
+            <h1 class="monitor-title" id="host-title">云服务器运行态势</h1>
+            <p class="monitor-subtitle" id="host-subtitle">正在采集主机 CPU、内存、磁盘与网络实时指标…</p>
+          </div>
+          <div class="host-badges" id="host-badges">
+            <span class="host-badge">采样器: <strong id="badge-collector">--</strong></span>
+            <span class="host-badge">运行时长: <strong id="badge-uptime">--</strong></span>
+            <span class="host-badge">更新于: <strong id="badge-updated">--</strong></span>
+          </div>
+        </section>
+
+        <!-- 4 KPI Cards -->
+        <section class="kpi-grid" aria-label="核心资源概览">
+          <article class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">CPU 使用率</span>
+              <span class="kpi-sub" id="kpi-cpu-cores">-- 核</span>
+            </div>
+            <div class="kpi-value-row">
+              <span class="kpi-value" id="kpi-cpu-val">--%</span>
+              <span class="kpi-delta" id="kpi-cpu-load">负载 -- / -- / --</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="kpi-cpu-bar" style="width: 0%"></div>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">内存使用率</span>
+              <span class="kpi-sub" id="kpi-mem-swap">Swap --</span>
+            </div>
+            <div class="kpi-value-row">
+              <span class="kpi-value" id="kpi-mem-val">--%</span>
+              <span class="kpi-delta" id="kpi-mem-detail">-- / --</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="kpi-mem-bar" style="width: 0%"></div>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">主磁盘占用</span>
+              <span class="kpi-sub" id="kpi-disk-mount">/</span>
+            </div>
+            <div class="kpi-value-row">
+              <span class="kpi-value" id="kpi-disk-val">--%</span>
+              <span class="kpi-delta" id="kpi-disk-detail">-- / --</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="kpi-disk-bar" style="width: 0%"></div>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-header">
+              <span class="kpi-label">网络实时吞吐</span>
+              <span class="kpi-sub" id="kpi-net-total">累计 --</span>
+            </div>
+            <div class="kpi-value-row">
+              <span class="kpi-value kpi-value-sm" id="kpi-net-rx">↓ --</span>
+              <span class="kpi-value kpi-value-sm kpi-tx" id="kpi-net-tx">↑ --</span>
+            </div>
+            <div class="kpi-net-meta" id="kpi-net-ifaces">活跃网卡: --</div>
+          </article>
+        </section>
+
+        <!-- Trend Charts -->
+        <section class="charts-grid" aria-label="实时趋势图">
+          <article class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">CPU 与内存趋势</h2>
+                <p class="panel-desc">近 15 分钟采样历史（0% ~ 100%）</p>
+              </div>
+              <div class="chart-legend">
+                <span class="legend-item"><i class="legend-dot legend-cpu"></i>CPU</span>
+                <span class="legend-item"><i class="legend-dot legend-mem"></i>内存</span>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <svg id="chart-compute" class="trend-svg" viewBox="0 0 600 200" preserveAspectRatio="none" aria-label="CPU与内存趋势图"></svg>
+              <div class="chart-axis-labels" id="axis-compute"></div>
+            </div>
+          </article>
+
+          <article class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">网络吞吐趋势</h2>
+                <p class="panel-desc">实时下行（RX）与上行（TX）速率</p>
+              </div>
+              <div class="chart-legend">
+                <span class="legend-item"><i class="legend-dot legend-rx"></i>下行 RX</span>
+                <span class="legend-item"><i class="legend-dot legend-tx"></i>上行 TX</span>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <svg id="chart-network" class="trend-svg" viewBox="0 0 600 200" preserveAspectRatio="none" aria-label="网络吞吐趋势图"></svg>
+              <div class="chart-axis-labels" id="axis-network"></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- Details Grid: System Info + Disks + CPU Cores -->
+        <section class="details-grid">
+          <article class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">主机与 Portal 状态</h2>
+                <p class="panel-desc">系统环境与门户数据存储概览</p>
+              </div>
+            </div>
+            <dl class="kv-list" id="system-kv-list"></dl>
+          </article>
+
+          <article class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">磁盘分区与核心负载</h2>
+                <p class="panel-desc">挂载点容量与各逻辑核心实时占用</p>
+              </div>
+            </div>
+            <div class="disks-list" id="disks-list"></div>
+            <div class="cores-section">
+              <h3 class="sub-heading">CPU 各核心占用</h3>
+              <div class="cores-grid" id="cores-grid"></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- Top Processes -->
+        <section class="panel-card" id="processes-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Top 进程</h2>
+              <p class="panel-desc" id="processes-desc">按资源占用排序的活跃进程</p>
+            </div>
+            <div class="tab-group" role="tablist" aria-label="进程排序方式">
+              <button type="button" class="tab-btn is-active" data-proc-sort="cpu">按 CPU</button>
+              <button type="button" class="tab-btn" data-proc-sort="memory">按内存</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>PID</th>
+                  <th>进程名</th>
+                  <th>状态</th>
+                  <th>CPU %</th>
+                  <th>内存 %</th>
+                  <th>常驻内存 (RSS)</th>
+                </tr>
+              </thead>
+              <tbody id="processes-tbody">
+                <tr><td colspan="6" class="table-empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container monitor-container footer-inner">
+        <p class="footer-note">Cloud Server Monitor · Built-in Telemetry</p>
+        <p class="footer-tip"><a href="/" class="footer-link">返回服务导航入口</a></p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/assets/monitor.js?v=20261211-3" defer></script>
+</body>
+</html>

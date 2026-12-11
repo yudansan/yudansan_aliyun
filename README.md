@@ -18,15 +18,19 @@
 yudansan_aliyun/
 ├─ index.html           # 门户欢迎页
 ├─ admin.html           # 在线管理后台
+├─ monitor.html         # 云服务器监控页（/monitor/）
 ├─ config.json          # 首次启动时的默认种子配置
 ├─ assets/
 │  ├─ style.css         # 浅色极简主题样式
+│  ├─ monitor.css       # 服务器监控页样式
 │  ├─ app.js            # 门户渲染与登录弹窗交互
-│  └─ admin.js          # 管理后台逻辑
+│  ├─ admin.js          # 管理后台逻辑
+│  └─ monitor.js        # 服务器监控轮询与 SVG 趋势图
 ├─ server/
-│  ├─ app.py            # FastAPI 主程序（页面 + 鉴权 + 管理 API）
+│  ├─ app.py            # FastAPI 主程序（页面 + 鉴权 + 管理 + 监控 API）
 │  ├─ auth.py           # PBKDF2 密码哈希与 HMAC 会话 Cookie
-│  └─ db.py             # SQLite 初始化与种子数据导入
+│  ├─ db.py             # SQLite 初始化与种子数据导入
+│  └─ monitor.py        # 服务器指标采集与历史环形缓存（psutil / procfs）
 ├─ requirements.txt
 ├─ Dockerfile
 ├─ docker-compose.yml

@@ -179,3 +179,15 @@ def init_db() -> None:
                 WHERE id = 'mod-analytics' AND status = 'reserved' AND (url IS NULL OR url = '')
                 """
             )
+            conn.execute(
+                """
+                UPDATE modules
+                SET name = '云服务器监控',
+                    tag = '实时运维',
+                    status = 'active',
+                    description = '实时监控云主机 CPU、内存、磁盘、网络吞吐、核心负载与 Top 进程状态。',
+                    url = '/monitor/',
+                    hint = '内置采集器（psutil / procfs），可在管理后台切换公开或仅登录可见'
+                WHERE id = 'mod-custom' AND status = 'reserved' AND (url IS NULL OR url = '')
+                """
+            )

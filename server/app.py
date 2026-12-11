@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -21,9 +23,19 @@ from server.auth import (
     verify_session_token,
 )
 from server.db import ROOT_DIR, get_conn, get_data_dir, get_th_map_data_dir, get_th_map_dir, init_db, utc_now_iso
+from server.monitor import SAMPLE_INTERVAL_SECONDS, monitor_service
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 SECRET_KEY: bytes = b""
+
+
+async def _monitor_sampler_loop() -> None:
+    while True:
+        try:
+            monitor_service.sample(include_processes=False)
+        except Exception:
+            pass
+        await asyncio.sleep(SAMPLE_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
@@ -31,7 +43,13 @@ async def lifespan(_: FastAPI):
     global SECRET_KEY
     init_db()
     SECRET_KEY = get_secret_key(get_data_dir())
-    yield
+    sampler_task = asyncio.create_task(_monitor_sampler_loop())
+    try:
+        yield
+    finally:
+        sampler_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sampler_task
 
 
 app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -162,6 +180,17 @@ def serve_admin():
     return FileResponse(str(ROOT_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
 
 
+@app.get("/monitor", include_in_schema=False)
+def redirect_monitor():
+    return RedirectResponse(url="/monitor/", status_code=307)
+
+
+@app.get("/monitor/", include_in_schema=False)
+@app.get("/monitor.html", include_in_schema=False)
+def serve_monitor():
+    return FileResponse(str(ROOT_DIR / "monitor.html"), headers={"Cache-Control": "no-store"})
+
+
 # ---------- TH Map Pages & Data ----------
 def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: str = ""):
     root_dir = get_th_map_dir().resolve()
@@ -234,6 +263,20 @@ def get_th_map_config():
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/monitor/metrics")
+def get_monitor_metrics(user: dict | None = Depends(get_optional_user)):
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT status, visibility FROM modules WHERE id = 'mod-custom'"
+        ).fetchone()
+    if row:
+        if row["status"] == "disabled":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="云服务器监控模块已停用")
+        if row["visibility"] == "auth" and not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录后查看云服务器监控")
+    return monitor_service.sample(include_processes=True)
 
 
 @app.get("/api/portal")

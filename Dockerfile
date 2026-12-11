@@ -1,7 +1,20 @@
-FROM nginx:1.27-alpine
+FROM python:3.12-slim
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html config.json /usr/share/nginx/html/
-COPY assets/ /usr/share/nginx/html/assets/
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORTAL_DATA_DIR=/app/data
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY server/ ./server/
+COPY assets/ ./assets/
+COPY index.html admin.html config.json ./
+
+RUN mkdir -p /app/data
 
 EXPOSE 80
+
+CMD ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "80"]

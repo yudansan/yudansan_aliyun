@@ -1,0 +1,428 @@
+from __future__ import annotations
+
+import re
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from server.auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    create_session_token,
+    get_secret_key,
+    hash_password,
+    verify_password,
+    verify_session_token,
+)
+from server.db import ROOT_DIR, get_conn, get_data_dir, init_db, utc_now_iso
+
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
+SECRET_KEY: bytes = b""
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global SECRET_KEY
+    init_db()
+    SECRET_KEY = get_secret_key(get_data_dir())
+    yield
+
+
+app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+# Mount static assets
+ASSETS_DIR = ROOT_DIR / "assets"
+if ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+
+
+# ---------- Pydantic Schemas ----------
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class PasswordChangeRequest(BaseModel):
+    old_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class ModulePayload(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=64)
+    tag: str = Field(default="", max_length=32)
+    status: Literal["active", "reserved", "disabled"] = "reserved"
+    visibility: Literal["public", "auth"] = "public"
+    description: str = Field(default="", max_length=300)
+    url: str = Field(default="", max_length=500)
+    hint: str = Field(default="", max_length=300)
+    sort_order: int = 0
+
+
+class SiteSettingsPayload(BaseModel):
+    siteTitle: str = Field(..., min_length=1, max_length=64)
+    brandName: str = Field(..., min_length=1, max_length=64)
+    headline: str = Field(..., min_length=1, max_length=120)
+    subtitle: str = Field(default="", max_length=400)
+    footerNote: str = Field(default="", max_length=200)
+
+
+class UserCreatePayload(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    display_name: str = Field(default="", max_length=64)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: Literal["admin", "member"] = "member"
+
+
+class UserUpdatePayload(BaseModel):
+    display_name: str | None = Field(default=None, max_length=64)
+    role: Literal["admin", "member"] | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+# ---------- Auth Dependencies ----------
+def get_optional_user(request: Request) -> dict | None:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return None
+    payload = verify_session_token(token, SECRET_KEY)
+    if not payload:
+        return None
+    uid = payload.get("uid")
+    if not uid:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id, username, display_name, role, is_active FROM users WHERE id = ?",
+            (uid,),
+        ).fetchone()
+    if not row or not row["is_active"]:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "display_name": row["display_name"] or row["username"],
+        "role": row["role"],
+    }
+
+
+def require_user(user: dict | None = Depends(get_optional_user)) -> dict:
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录")
+    return user
+
+
+def require_admin(user: dict = Depends(require_user)) -> dict:
+    if user["role"] != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
+    return user
+
+
+# ---------- Page Routes ----------
+@app.get("/", include_in_schema=False)
+def serve_index():
+    return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/index.html", include_in_schema=False)
+def serve_index_html():
+    return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/admin", include_in_schema=False)
+@app.get("/admin.html", include_in_schema=False)
+def serve_admin():
+    return FileResponse(str(ROOT_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
+
+
+# ---------- Public / Portal API ----------
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/portal")
+def get_portal(user: dict | None = Depends(get_optional_user)):
+    with get_conn() as conn:
+        settings_rows = conn.execute("SELECT key, value FROM site_settings").fetchall()
+        settings = {row["key"]: row["value"] for row in settings_rows}
+
+        if user:
+            mod_rows = conn.execute(
+                """
+                SELECT id, name, tag, status, visibility, description, url, hint, sort_order
+                FROM modules
+                WHERE status != 'disabled'
+                ORDER BY sort_order ASC, rowid ASC
+                """
+            ).fetchall()
+        else:
+            mod_rows = conn.execute(
+                """
+                SELECT id, name, tag, status, visibility, description, url, hint, sort_order
+                FROM modules
+                WHERE status != 'disabled' AND visibility = 'public'
+                ORDER BY sort_order ASC, rowid ASC
+                """
+            ).fetchall()
+
+    return {
+        **settings,
+        "user": user,
+        "modules": [dict(r) for r in mod_rows],
+    }
+
+
+# ---------- Auth API ----------
+@app.post("/api/auth/login")
+def login(body: LoginRequest, response: Response):
+    username = body.username.strip()
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id, username, display_name, password_hash, role, is_active FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+
+    if not row or not verify_password(body.password, row["password_hash"]):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
+
+    if not row["is_active"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="该账号已被禁用，请联系管理员")
+
+    token = create_session_token(row["id"], row["username"], row["role"], SECRET_KEY)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return {
+        "user": {
+            "id": row["id"],
+            "username": row["username"],
+            "display_name": row["display_name"] or row["username"],
+            "role": row["role"],
+        }
+    }
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(user: dict | None = Depends(get_optional_user)):
+    return {"user": user}
+
+
+@app.post("/api/auth/password")
+def change_own_password(body: PasswordChangeRequest, user: dict = Depends(require_user)):
+    with get_conn() as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not row or not verify_password(body.old_password, row["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="原密码不正确")
+        conn.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+            (hash_password(body.new_password), utc_now_iso(), user["id"]),
+        )
+    return {"ok": True}
+
+
+# ---------- Admin: Modules & Settings ----------
+@app.get("/api/admin/modules")
+def admin_list_modules(_: dict = Depends(require_admin)):
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, name, tag, status, visibility, description, url, hint, sort_order
+            FROM modules
+            ORDER BY sort_order ASC, rowid ASC
+            """
+        ).fetchall()
+    return {"modules": [dict(r) for r in rows]}
+
+
+@app.post("/api/admin/modules")
+def admin_create_module(body: ModulePayload, _: dict = Depends(require_admin)):
+    mod_id = (body.id or "").strip() or f"mod-{secrets.token_hex(4)}"
+    with get_conn() as conn:
+        exists = conn.execute("SELECT 1 FROM modules WHERE id = ?", (mod_id,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="模块 ID 已存在")
+        conn.execute(
+            """
+            INSERT INTO modules (id, name, tag, status, visibility, description, url, hint, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                mod_id,
+                body.name.strip(),
+                body.tag.strip(),
+                body.status,
+                body.visibility,
+                body.description.strip(),
+                body.url.strip(),
+                body.hint.strip(),
+                body.sort_order,
+            ),
+        )
+    return {"id": mod_id, "ok": True}
+
+
+@app.put("/api/admin/modules/{module_id}")
+def admin_update_module(module_id: str, body: ModulePayload, _: dict = Depends(require_admin)):
+    with get_conn() as conn:
+        exists = conn.execute("SELECT 1 FROM modules WHERE id = ?", (module_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="模块不存在")
+        conn.execute(
+            """
+            UPDATE modules
+            SET name = ?, tag = ?, status = ?, visibility = ?, description = ?, url = ?, hint = ?, sort_order = ?
+            WHERE id = ?
+            """,
+            (
+                body.name.strip(),
+                body.tag.strip(),
+                body.status,
+                body.visibility,
+                body.description.strip(),
+                body.url.strip(),
+                body.hint.strip(),
+                body.sort_order,
+                module_id,
+            ),
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/admin/modules/{module_id}")
+def admin_delete_module(module_id: str, _: dict = Depends(require_admin)):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM modules WHERE id = ?", (module_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="模块不存在")
+    return {"ok": True}
+
+
+@app.put("/api/admin/settings")
+def admin_update_settings(body: SiteSettingsPayload, _: dict = Depends(require_admin)):
+    data = body.model_dump()
+    with get_conn() as conn:
+        for k, v in data.items():
+            conn.execute(
+                "INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (k, v.strip()),
+            )
+    return {"ok": True}
+
+
+# ---------- Admin: Users ----------
+@app.get("/api/admin/users")
+def admin_list_users(_: dict = Depends(require_admin)):
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, username, display_name, role, is_active, created_at, updated_at
+            FROM users
+            ORDER BY id ASC
+            """
+        ).fetchall()
+    return {
+        "users": [
+            {
+                "id": r["id"],
+                "username": r["username"],
+                "display_name": r["display_name"],
+                "role": r["role"],
+                "is_active": bool(r["is_active"]),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+    }
+
+
+@app.post("/api/admin/users")
+def admin_create_user(body: UserCreatePayload, _: dict = Depends(require_admin)):
+    username = body.username.strip()
+    if not USERNAME_RE.match(username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名需为 3~32 位字母、数字、下划线、点或短横线",
+        )
+    now = utc_now_iso()
+    with get_conn() as conn:
+        exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="用户名已存在")
+        cur = conn.execute(
+            """
+            INSERT INTO users (username, display_name, password_hash, role, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
+            """,
+            (username, body.display_name.strip() or username, hash_password(body.password), body.role, now, now),
+        )
+        new_id = cur.lastrowid
+    return {"id": new_id, "ok": True}
+
+
+@app.put("/api/admin/users/{user_id}")
+def admin_update_user(user_id: int, body: UserUpdatePayload, current_admin: dict = Depends(require_admin)):
+    with get_conn() as conn:
+        target = conn.execute("SELECT id, role, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not target:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+
+        if user_id == current_admin["id"]:
+            if body.is_active is False:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能禁用当前登录的管理员账号")
+            if body.role is not None and body.role != "admin":
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能降级当前登录的管理员账号")
+
+        updates: list[str] = []
+        params: list[object] = []
+
+        if body.display_name is not None:
+            updates.append("display_name = ?")
+            params.append(body.display_name.strip())
+        if body.role is not None:
+            updates.append("role = ?")
+            params.append(body.role)
+        if body.is_active is not None:
+            updates.append("is_active = ?")
+            params.append(1 if body.is_active else 0)
+        if body.password is not None:
+            updates.append("password_hash = ?")
+            params.append(hash_password(body.password))
+
+        if updates:
+            updates.append("updated_at = ?")
+            params.append(utc_now_iso())
+            params.append(user_id)
+            conn.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
+
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{user_id}")
+def admin_delete_user(user_id: int, current_admin: dict = Depends(require_admin)):
+    if user_id == current_admin["id"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能删除当前登录的管理员账号")
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+    return {"ok": True}

@@ -1,0 +1,15 @@
+services:
+  cloud-portal:
+    build: .
+    container_name: cloud-portal
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./data:/app/data
+    environment:
+      # 首次启动时若数据库为空，将自动创建以下管理员账号（建议修改默认密码）
+      PORTAL_ADMIN_USER: ${PORTAL_ADMIN_USER:-admin}
+      PORTAL_ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-Admin@123456}
+      # 留空则自动生成并持久化到 ./data/.secret_key
+      PORTAL_SECRET_KEY: ${PORTAL_SECRET_KEY:-}

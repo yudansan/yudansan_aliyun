@@ -78,7 +78,10 @@ async def cache_control_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if path in {"/welcome/gesture", "/welcome/gesture.html"}:
+        response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    else:
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return response
 
 
@@ -201,6 +204,15 @@ def serve_welcome():
     if not index_file.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Welcome page not found")
     return FileResponse(str(index_file), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/welcome/gesture", include_in_schema=False)
+@app.get("/welcome/gesture.html", include_in_schema=False)
+def serve_welcome_gesture():
+    gesture_file = ROOT_DIR / "welcome" / "gesture.html"
+    if not gesture_file.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gesture welcome page not found")
+    return FileResponse(str(gesture_file), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/admin", include_in_schema=False)

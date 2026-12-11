@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="支持桌面端与移动端摄像头 AI 手势识别的 3D 星尘圣诞树" />
+  <title>手势互动版 · 3D 星尘圣诞树 — Cloud Portal</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3' y='3' width='8' height='8' rx='2' fill='%23f59e0b'/%3E%3Crect x='13' y='3' width='8' height='8' rx='2' fill='%23fde68a'/%3E%3Crect x='3' y='13' width='8' height='8' rx='2' fill='%23fde68a'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2' fill='%23ef4444'/%3E%3C/svg%3E"
+  />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060913;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      touch-action: none;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #scene:active { cursor: grabbing; }
+
+    /* 顶部栏 */
+    .top-bar {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .top-left, .top-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .pill-link, .chip-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.58);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .pill-link:hover, .chip-btn:hover {
+      background: rgba(30, 41, 59, 0.8);
+      border-color: rgba(255, 255, 255, 0.34);
+      transform: translateY(-1px);
+    }
+    .chip-btn.active {
+      border-color: rgba(251, 191, 36, 0.78);
+      color: #fde68a;
+    }
+
+    /* 摄像头画中画预览 */
+    .cam-box {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      width: 176px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: rgba(10, 16, 30, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      z-index: 20;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .cam-box.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+    }
+    .cam-video-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #020617;
+    }
+    #cam-video, #cam-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    .cam-status {
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #cbd5e1;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .cam-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+    .dot.live {
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+    }
+    .dot.warn {
+      background: #fbbf24;
+      box-shadow: 0 0 8px #fbbf24;
+    }
+
+    /* 底部手势控制与状态面板 */
+    .hud-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      width: min(490px, calc(100vw - 28px));
+      padding: 16px 20px;
+      border-radius: 18px;
+      background: rgba(10, 16, 30, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.46);
+      text-align: center;
+      z-index: 15;
+    }
+
+    .gesture-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 12px;
+      font-weight: 600;
+      color: #fde68a;
+      margin-bottom: 10px;
+    }
+
+    .gesture-guide {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 12px;
+      color: rgba(226, 232, 240, 0.85);
+      margin-bottom: 14px;
+    }
+    .gesture-guide span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      appearance: none;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(239, 68, 68, 0.35);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+
+    .btn-secondary {
+      appearance: none;
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.07);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.15); }
+
+    @media (max-width: 768px) {
+      .cam-box {
+        width: 112px;
+        right: 12px;
+        top: 58px;
+        bottom: auto;
+      }
+      .hud-dock {
+        bottom: 14px;
+        padding: 14px 14px;
+      }
+      .gesture-guide { font-size: 11px; gap: 6px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header class="top-bar">
+    <div class="top-left">
+      <a href="/welcome/" class="pill-link">← 返回欢迎页</a>
+      <a href="/portal/" class="pill-link">服务导航门户</a>
+    </div>
+    <div class="top-right">
+      <button class="chip-btn active" data-theme="warm">金红暖冬</button>
+      <button class="chip-btn" data-theme="ice">冰蓝星夜</button>
+      <button class="chip-btn" data-theme="sakura">粉樱初雪</button>
+    </div>
+  </header>
+
+  <div class="cam-box hidden" id="cam-box">
+    <div class="cam-video-wrap">
+      <video id="cam-video" playsinline muted autoplay></video>
+      <canvas id="cam-overlay"></canvas>
+    </div>
+    <div class="cam-status">
+      <span class="cam-badge">
+        <span class="dot" id="cam-dot"></span>
+        <span id="cam-label">未开启</span>
+      </span>
+      <span id="fps-label">--</span>
+    </div>
+  </div>
+
+  <section class="hud-dock" aria-label="手势交互控制">
+    <div class="gesture-state" id="gesture-state">✨ 拖拽可旋转 · 开启摄像头体验隔空手势</div>
+    <div class="gesture-guide">
+      <span>✊ 握拳：聚合成树</span>
+      <span>🖐 张掌：星尘散开</span>
+      <span>👋 移动：旋转视角</span>
+      <span>👌 捏合：切换配色</span>
+    </div>
+    <div class="hud-actions">
+      <button type="button" class="btn-primary" id="cam-toggle-btn">📷 开启摄像头手势</button>
+      <button type="button" class="btn-secondary" id="scatter-btn">散开星尘</button>
+    </div>
+  </section>
+
+  <script type="module">
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const camBox = document.getElementById('cam-box');
+    const camVideo = document.getElementById('cam-video');
+    const camOverlay = document.getElementById('cam-overlay');
+    const camOverlayCtx = camOverlay.getContext('2d');
+    const camDot = document.getElementById('cam-dot');
+    const camLabel = document.getElementById('cam-label');
+    const fpsLabel = document.getElementById('fps-label');
+    const gestureStateEl = document.getElementById('gesture-state');
+    const camToggleBtn = document.getElementById('cam-toggle-btn');
+    const scatterBtn = document.getElementById('scatter-btn');
+    const themeBtns = document.querySelectorAll('[data-theme]');
+
+    const THEME_KEYS = ['warm', 'ice', 'sakura'];
+    const THEMES = {
+      warm: {
+        name: '金红暖冬',
+        bgTop: '#060a16',
+        bgBottom: '#160a18',
+        star: '#fde047',
+        tree: ['#fbbf24', '#f59e0b', '#ef4444', '#34d399', '#fef3c7'],
+        snow: 'rgba(255, 250, 240, 0.74)'
+      },
+      ice: {
+        name: '冰蓝星夜',
+        bgTop: '#040916',
+        bgBottom: '#0b1c36',
+        star: '#e0f2fe',
+        tree: ['#38bdf8', '#818cf8', '#22d3ee', '#e0f2fe', '#a5b4fc'],
+        snow: 'rgba(224, 242, 254, 0.78)'
+      },
+      sakura: {
+        name: '粉樱初雪',
+        bgTop: '#0e0816',
+        bgBottom: '#220f28',
+        star: '#fbcfe8',
+        tree: ['#f472b6', '#fb7185', '#f9a8d4', '#fde68a', '#fff1f2'],
+        snow: 'rgba(255, 228, 238, 0.76)'
+      }
+    };
+
+    let currentThemeKey = 'warm';
+    let currentTheme = THEMES.warm;
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let scattered = false;
+    let rotY = 0;
+    let targetRotOffset = 0;
+    let handRotVel = 0;
+    let tiltX = 0.08;
+    let targetTiltX = 0.08;
+    let dragStartX = 0;
+    let isDragging = false;
+
+    const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+    const TREE_COUNT = isMobile ? 900 : 1400;
+    const RIBBON_COUNT = isMobile ? 180 : 280;
+    const RING_COUNT = isMobile ? 140 : 200;
+    const SNOW_COUNT = isMobile ? 70 : 110;
+
+    const particles = [];
+    const snow = [];
+
+    const rand = (min, max) => Math.random() * (max - min) + min;
+
+    function setTheme(key) {
+      currentThemeKey = key;
+      currentTheme = THEMES[key] || THEMES.warm;
+      themeBtns.forEach((b) => b.classList.toggle('active', b.dataset.theme === key));
+    }
+
+    function setScattered(next) {
+      scattered = next;
+      scatterBtn.textContent = scattered ? '聚合成树' : '散开星尘';
+    }
+
+    function initParticles() {
+      particles.length = 0;
+
+      // 主树体粒子
+      for (let i = 0; i < TREE_COUNT; i++) {
+        const t = i / TREE_COUNT;
+        const angle = t * Math.PI * 30 + rand(-0.28, 0.28);
+        const radius = Math.pow(t, 0.86) * 195 + rand(-12, 12);
+        const y = (t - 0.54) * 390;
+
+        const theta = rand(0, Math.PI * 2);
+        const phi = Math.acos(rand(-1, 1));
+        const sr = rand(180, 480);
+
+        particles.push({
+          tx: Math.cos(angle) * radius,
+          ty: y,
+          tz: Math.sin(angle) * radius,
+          sx: Math.sin(phi) * Math.cos(theta) * sr,
+          sy: Math.cos(phi) * sr * 0.78 - 20,
+          sz: Math.sin(phi) * Math.sin(theta) * sr,
+          x: 0, y: 0, z: 0,
+          size: rand(1.4, 3.4),
+          phase: rand(0, Math.PI * 2),
+          speed: rand(1.3, 3.2),
+          colorIdx: Math.floor(Math.random() * 5)
+        });
+      }
+
+      // 螺旋亮色灯带
+      for (let i = 0; i < RIBBON_COUNT; i++) {
+        const t = i / RIBBON_COUNT;
+        const angle = t * Math.PI * 10;
+        const radius = Math.pow(t, 0.86) * 202;
+        const y = (t - 0.54) * 390;
+
+        const theta = rand(0, Math.PI * 2);
+        const sr = rand(240, 460);
+
+        particles.push({
+          tx: Math.cos(angle) * radius,
+          ty: y,
+          tz: Math.sin(angle) * radius,
+          sx: Math.cos(theta) * sr,
+          sy: rand(-180, 180),
+          sz: Math.sin(theta) * sr,
+          x: 0, y: 0, z: 0,
+          size: rand(2.2, 4.0),
+          phase: rand(0, Math.PI * 2),
+          speed: rand(2.0, 4.0),
+          colorIdx: 0
+        });
+      }
+
+      // 底部星尘光环
+      for (let i = 0; i < RING_COUNT; i++) {
+        const angle = (i / RING_COUNT) * Math.PI * 2 + rand(-0.08, 0.08);
+        const radius = rand(150, 245);
+        particles.push({
+          tx: Math.cos(angle) * radius,
+          ty: 192 + rand(-6, 6),
+          tz: Math.sin(angle) * radius,
+          sx: Math.cos(angle) * rand(280, 540),
+          sy: rand(-170, 210),
+          sz: Math.sin(angle) * rand(280, 540),
+          x: 0, y: 0, z: 0,
+          size: rand(1.1, 2.3),
+          phase: rand(0, Math.PI * 2),
+          speed: rand(1.0, 2.2),
+          colorIdx: Math.floor(Math.random() * 5)
+        });
+      }
+
+      for (const p of particles) {
+        p.x = p.tx; p.y = p.ty; p.z = p.tz;
+      }
+    }
+
+    function initSnow() {
+      snow.length = 0;
+      for (let i = 0; i < SNOW_COUNT; i++) {
+        snow.push({
+          x: rand(0, width || 1200),
+          y: rand(0, height || 800),
+          r: rand(0.9, 2.4),
+          vy: rand(0.45, 1.35),
+          vx: rand(-0.35, 0.35),
+          phase: rand(0, Math.PI * 2)
+        });
+      }
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (snow.length === 0) initSnow();
+    }
+
+    function drawStar(cx, cy, outerR, innerR, color, pulse) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 20 + pulse * 12;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function render(now) {
+      const t = now * 0.001;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, currentTheme.bgTop);
+      grad.addColorStop(1, currentTheme.bgBottom);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 飘雪
+      ctx.fillStyle = currentTheme.snow;
+      for (const s of snow) {
+        s.y += s.vy;
+        s.x += s.vx + Math.sin(t + s.phase) * 0.25;
+        if (s.y > height + 6) { s.y = -6; s.x = rand(0, width); }
+        if (s.x > width + 6) s.x = -6;
+        if (s.x < -6) s.x = width + 6;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!isDragging) {
+        rotY += 0.005 + handRotVel;
+      }
+      rotY += targetRotOffset;
+      targetRotOffset *= 0.9;
+      handRotVel *= 0.92;
+      tiltX += (targetTiltX - tiltX) * 0.07;
+
+      const cosY = Math.cos(rotY);
+      const sinY = Math.sin(rotY);
+      const cosX = Math.cos(tiltX);
+      const sinX = Math.sin(tiltX);
+
+      const scaleFactor = Math.min(width, height) / 760;
+      const fov = 560;
+      const centerX = width * 0.5;
+      const centerY = height * 0.42;
+
+      const projected = [];
+      const ease = scattered ? 0.055 : 0.085;
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const gx = scattered ? p.sx : p.tx;
+        const gy = scattered ? p.sy : p.ty;
+        const gz = scattered ? p.sz : p.tz;
+
+        p.x += (gx - p.x) * ease;
+        p.y += (gy - p.y) * ease;
+        p.z += (gz - p.z) * ease;
+
+        const rx = p.x * cosY - p.z * sinY;
+        const rz = p.x * sinY + p.z * cosY;
+        const ry = p.y * cosX - rz * sinX;
+        const fz = p.y * sinX + rz * cosX;
+
+        const dist = fov + fz * scaleFactor;
+        if (dist <= 40) continue;
+        const perspective = fov / dist;
+
+        projected.push({
+          sx: centerX + rx * scaleFactor * perspective,
+          sy: centerY + ry * scaleFactor * perspective,
+          z: fz,
+          r: Math.max(0.75, p.size * perspective * (0.75 + scaleFactor * 0.35)),
+          alpha: Math.min(1, Math.max(0.24, 0.5 + 0.5 * Math.sin(t * p.speed + p.phase))),
+          color: currentTheme.tree[p.colorIdx]
+        });
+      }
+
+      projected.sort((a, b) => b.z - a.z);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < projected.length; i++) {
+        const item = projected[i];
+        ctx.globalAlpha = item.alpha;
+        ctx.fillStyle = item.color;
+        ctx.beginPath();
+        ctx.arc(item.sx, item.sy, item.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (!scattered) {
+        const topY = -218;
+        const ry = topY * cosX;
+        const fz = topY * sinX;
+        const perspective = fov / (fov + fz * scaleFactor);
+        const starX = centerX;
+        const starY = centerY + ry * scaleFactor * perspective;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+        drawStar(starX, starY, (13 + pulse * 2.5) * Math.max(0.8, scaleFactor), 5.5 * Math.max(0.8, scaleFactor), currentTheme.star, pulse);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    // 鼠标/触屏兜底交互
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      dragStartX = e.clientX;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - dragStartX;
+        dragStartX = e.clientX;
+        targetRotOffset = dx * 0.008;
+      }
+      if (!camActive) {
+        const ny = (e.clientY / Math.max(1, height) - 0.5) * 0.22;
+        targetTiltX = 0.08 + ny;
+      }
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+
+    scatterBtn.addEventListener('click', () => setScattered(!scattered));
+    themeBtns.forEach((btn) => btn.addEventListener('click', () => setTheme(btn.dataset.theme)));
+
+    // ---------- MediaPipe 手势识别 ----------
+    let camActive = false;
+    let camStream = null;
+    let handLandmarker = null;
+    let lastVideoTime = -1;
+    let lastPinchTime = 0;
+    let prevHandX = null;
+    let detectRaf = 0;
+    let frameCount = 0;
+    let fpsLastCheck = performance.now();
+
+    function dist2D(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.hypot(dx, dy);
+    }
+
+    function drawHandLandmarks(landmarks) {
+      const w = camOverlay.width;
+      const h = camOverlay.height;
+      camOverlayCtx.clearRect(0, 0, w, h);
+      if (!landmarks) return;
+      camOverlayCtx.fillStyle = '#fde047';
+      for (const pt of landmarks) {
+        camOverlayCtx.beginPath();
+        camOverlayCtx.arc(pt.x * w, pt.y * h, 2.6, 0, Math.PI * 2);
+        camOverlayCtx.fill();
+      }
+    }
+
+    function processLandmarks(landmarks) {
+      if (!landmarks || landmarks.length === 0) {
+        camLabel.textContent = '未检测到手';
+        prevHandX = null;
+        return;
+      }
+
+      const lm = landmarks[0];
+      drawHandLandmarks(lm);
+
+      const wrist = lm[0];
+      const palmBase = lm[9];
+      const palmSize = Math.max(0.05, dist2D(wrist, palmBase));
+
+      // 计算 4 根手指（食/中/无名/小指）指尖到手腕的距离相对手掌大小的比例
+      const tips = [lm[8], lm[12], lm[16], lm[20]];
+      const avgTipRatio = tips.reduce((sum, tip) => sum + dist2D(wrist, tip), 0) / (4 * palmSize);
+
+      // 拇指指尖(4)与食指指尖(8)距离 -> 捏合判定
+      const pinchRatio = dist2D(lm[4], lm[8]) / palmSize;
+      const now = performance.now();
+
+      if (pinchRatio < 0.32 && avgTipRatio > 1.25) {
+        if (now - lastPinchTime > 1200) {
+          lastPinchTime = now;
+          const nextIdx = (THEME_KEYS.indexOf(currentThemeKey) + 1) % THEME_KEYS.length;
+          const nextKey = THEME_KEYS[nextIdx];
+          setTheme(nextKey);
+          gestureStateEl.textContent = `👌 捏合手势：已切换「${THEMES[nextKey].name}」`;
+        }
+        camLabel.textContent = '👌 捏合换色';
+      } else if (avgTipRatio > 1.65) {
+        if (!scattered) setScattered(true);
+        gestureStateEl.textContent = '🖐 张开手掌：星尘散开';
+        camLabel.textContent = '🖐 星尘散开';
+      } else if (avgTipRatio < 1.18) {
+        if (scattered) setScattered(false);
+        gestureStateEl.textContent = '✊ 握紧拳头：聚合成树';
+        camLabel.textContent = '✊ 聚合成树';
+      } else {
+        camLabel.textContent = '👋 移动旋转';
+      }
+
+      // 手掌横向/纵向移动控制旋转与俯仰
+      const hx = palmBase.x;
+      const hy = palmBase.y;
+      if (prevHandX !== null) {
+        const dx = hx - prevHandX;
+        handRotVel = Math.max(-0.08, Math.min(0.08, -dx * 1.4));
+      }
+      prevHandX = hx;
+      targetTiltX = 0.08 + (hy - 0.5) * 0.45;
+    }
+
+    async function ensureHandLandmarker() {
+      if (handLandmarker) return handLandmarker;
+      gestureStateEl.textContent = '⏳ 正在加载 AI 手势识别模型...';
+
+      const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      const fileset = await vision.FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+
+      try {
+        handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 1
+        });
+      } catch {
+        handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'CPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 1
+        });
+      }
+      return handLandmarker;
+    }
+
+    function detectLoop() {
+      if (!camActive) return;
+      if (camVideo.readyState >= 2 && camVideo.currentTime !== lastVideoTime) {
+        lastVideoTime = camVideo.currentTime;
+        const result = handLandmarker.detectForVideo(camVideo, performance.now());
+        processLandmarks(result.landmarks);
+
+        frameCount++;
+        const now = performance.now();
+        if (now - fpsLastCheck >= 1000) {
+          fpsLabel.textContent = `${frameCount} FPS`;
+          frameCount = 0;
+          fpsLastCheck = now;
+        }
+      }
+      detectRaf = requestAnimationFrame(detectLoop);
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        gestureStateEl.textContent = '⚠️ 当前环境不支持摄像头（请使用 HTTPS 或 localhost 访问）';
+        return;
+      }
+
+      camToggleBtn.disabled = true;
+      camToggleBtn.textContent = '⏳ 初始化中...';
+
+      try {
+        await ensureHandLandmarker();
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+          audio: false
+        });
+        camVideo.srcObject = camStream;
+        await camVideo.play();
+
+        camOverlay.width = camVideo.videoWidth || 320;
+        camOverlay.height = camVideo.videoHeight || 240;
+
+        camActive = true;
+        camBox.classList.remove('hidden');
+        camDot.className = 'dot live';
+        camLabel.textContent = '识别中';
+        camToggleBtn.textContent = '🛑 关闭摄像头';
+        gestureStateEl.textContent = '📷 摄像头已就绪，请将手掌置于镜头前';
+        detectLoop();
+      } catch (err) {
+        console.error(err);
+        camDot.className = 'dot warn';
+        gestureStateEl.textContent = '⚠️ 无法访问摄像头或模型加载失败，可继续使用触屏/鼠标拖拽';
+        camToggleBtn.textContent = '📷 开启摄像头手势';
+      } finally {
+        camToggleBtn.disabled = false;
+      }
+    }
+
+    function stopCamera() {
+      camActive = false;
+      cancelAnimationFrame(detectRaf);
+      if (camStream) {
+        camStream.getTracks().forEach((tr) => tr.stop());
+        camStream = null;
+      }
+      camVideo.srcObject = null;
+      camOverlayCtx.clearRect(0, 0, camOverlay.width, camOverlay.height);
+      camBox.classList.add('hidden');
+      camDot.className = 'dot';
+      camLabel.textContent = '未开启';
+      fpsLabel.textContent = '--';
+      camToggleBtn.textContent = '📷 开启摄像头手势';
+      gestureStateEl.textContent = '✨ 已关闭摄像头 · 可拖拽旋转或点击按钮交互';
+    }
+
+    camToggleBtn.addEventListener('click', () => {
+      if (camActive) stopCamera();
+      else startCamera();
+    });
+
+    window.addEventListener('resize', resize);
+    resize();
+    initParticles();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>

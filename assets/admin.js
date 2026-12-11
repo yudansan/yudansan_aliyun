@@ -292,8 +292,13 @@ async function bootstrap() {
   const workspace = document.getElementById("admin-workspace");
 
   try {
-    const me = await apiJson("/api/auth/me");
+    const [me, health] = await Promise.all([
+      apiJson("/api/auth/me"),
+      apiJson("/api/health").catch(() => null)
+    ]);
     currentUser = me.user;
+    const verEl = document.getElementById("admin-version");
+    if (verEl && health && health.version) verEl.textContent = health.version;
   } catch {
     currentUser = null;
   }

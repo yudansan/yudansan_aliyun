@@ -110,6 +110,7 @@ function renderPortal(config) {
   const heroTitle = document.getElementById("hero-title");
   const heroSubtitle = document.getElementById("hero-subtitle");
   const footerNote = document.getElementById("footer-note");
+  const appVersion = document.getElementById("app-version");
   const moduleCount = document.getElementById("module-count");
   const grid = document.getElementById("module-grid");
 
@@ -117,6 +118,7 @@ function renderPortal(config) {
   if (heroTitle && config.headline) heroTitle.textContent = config.headline;
   if (heroSubtitle && config.subtitle) heroSubtitle.textContent = config.subtitle;
   if (footerNote && config.footerNote) footerNote.textContent = config.footerNote;
+  if (appVersion && config.version) appVersion.textContent = config.version;
 
   renderAuthHeader(config.user || null);
 

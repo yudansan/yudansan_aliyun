@@ -268,10 +268,32 @@ def get_th_map_config():
     }
 
 
+def get_app_version() -> str:
+    version_file = ROOT_DIR / "VERSION"
+    base = "v1.0.0"
+    if version_file.is_file():
+        raw = version_file.read_text(encoding="utf-8").strip()
+        if raw:
+            base = raw
+    if (ROOT_DIR / ".git").exists():
+        try:
+            rev = subprocess.check_output(
+                ["git", "-C", str(ROOT_DIR), "rev-parse", "--short", "HEAD"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2,
+            ).strip()
+            if rev:
+                return f"{base} ({rev})"
+        except Exception:
+            pass
+    return base
+
+
 # ---------- Public / Portal API ----------
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": get_app_version()}
 
 
 @app.get("/api/monitor/metrics")
@@ -315,6 +337,7 @@ def get_portal(user: dict | None = Depends(get_optional_user)):
 
     return {
         **settings,
+        "version": get_app_version(),
         "user": user,
         "modules": [dict(r) for r in mod_rows],
     }

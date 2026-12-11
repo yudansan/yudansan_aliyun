@@ -246,6 +246,22 @@ async function refreshThMapStatus() {
   } catch (_) {}
 }
 
+
+function fmtRepoRev(info) {
+  if (!info || !info.exists) return "未克隆";
+  return `${info.rev} (${info.subject || ""})`;
+}
+
+async function refreshDeployStatus() {
+  try {
+    const res = await apiJson("/api/admin/deploy/status");
+    const pEl = document.getElementById("deploy-rev-portal");
+    const tEl = document.getElementById("deploy-rev-thmap");
+    if (pEl) pEl.textContent = fmtRepoRev(res.yudansan_aliyun);
+    if (tEl) tEl.textContent = fmtRepoRev(res.th_map);
+  } catch (_) {}
+}
+
 async function loadAdminData() {
   const portal = await apiJson("/api/portal");
   document.getElementById("set-siteTitle").value = portal.siteTitle || "";
@@ -266,7 +282,8 @@ async function loadAdminData() {
     renderModulesTable();
     renderUsersTable();
     document.getElementById("panel-thmap-data").hidden = false;
-    await refreshThMapStatus();
+    document.getElementById("panel-deploy").hidden = false;
+    await Promise.all([refreshThMapStatus(), refreshDeployStatus()]);
   }
 }
 
@@ -466,6 +483,27 @@ document.addEventListener("DOMContentLoaded", () => {
       const done = await Promise.all(tasks);
       await refreshThMapStatus();
       setMsg(okEl, `上传成功：${done.join("、")}，数据监控看板已立即生效。`);
+    } catch (err) {
+      setMsg(errEl, err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+
+  document.getElementById("deploy-trigger-btn")?.addEventListener("click", async () => {
+    const errEl = document.getElementById("deploy-error");
+    const okEl = document.getElementById("deploy-success");
+    setMsg(errEl, "");
+    setMsg(okEl, "");
+    const btn = document.getElementById("deploy-trigger-btn");
+    btn.disabled = true;
+    try {
+      const res = await apiJson("/api/admin/deploy", { method: "POST" });
+      const p = res.repos?.yudansan_aliyun || {};
+      const t = res.repos?.th_map || {};
+      setMsg(okEl, `更新完成：yudansan_aliyun(${p.old_rev}→${p.new_rev})，th_map(${t.old_rev}→${t.new_rev})。服务正在重启，请 3 秒后刷新页面。`);
+      setTimeout(() => refreshDeployStatus(), 3500);
     } catch (err) {
       setMsg(errEl, err.message);
     } finally {

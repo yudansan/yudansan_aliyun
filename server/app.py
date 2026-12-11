@@ -407,6 +407,66 @@ async def upload_th_map_data(filename: str, request: Request, user: dict = Depen
     return {"ok": True, "filename": filename, "size": st.st_size, "mtime": int(st.st_mtime)}
 
 
+
+def _git_rev(repo_dir: Path) -> dict:
+    if not (repo_dir / ".git").exists():
+        return {"exists": False}
+    rev = subprocess.check_output(["git", "-C", str(repo_dir), "rev-parse", "--short", "HEAD"], text=True).strip()
+    msg = subprocess.check_output(["git", "-C", str(repo_dir), "log", "-n", "1", "--pretty=%s"], text=True).strip()
+    return {"exists": True, "rev": rev, "subject": msg}
+
+
+@app.get("/api/admin/deploy/status")
+def get_deploy_status(user: dict = Depends(require_admin)):
+    return {
+        "yudansan_aliyun": _git_rev(ROOT_DIR),
+        "th_map": _git_rev(get_th_map_dir()),
+    }
+
+
+@app.post("/api/admin/deploy")
+def trigger_deploy(user: dict = Depends(require_admin)):
+    results = {}
+    need_restart = False
+    for name, repo_dir in [("yudansan_aliyun", ROOT_DIR), ("th_map", get_th_map_dir())]:
+        if not (repo_dir / ".git").exists():
+            results[name] = {"skipped": True, "reason": "not a git repo"}
+            continue
+        old_rev = subprocess.check_output(["git", "-C", str(repo_dir), "rev-parse", "--short", "HEAD"], text=True).strip()
+        pull = subprocess.run(["git", "-C", str(repo_dir), "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
+        new_rev = subprocess.check_output(["git", "-C", str(repo_dir), "rev-parse", "--short", "HEAD"], text=True).strip()
+        results[name] = {
+            "ok": pull.returncode == 0,
+            "old_rev": old_rev,
+            "new_rev": new_rev,
+            "updated": old_rev != new_rev,
+            "output": (pull.stdout + pull.stderr).strip(),
+        }
+        if name == "yudansan_aliyun" and old_rev != new_rev:
+            need_restart = True
+            diff = subprocess.check_output(["git", "-C", str(repo_dir), "diff", "--name-only", old_rev, new_rev], text=True).splitlines()
+            if "requirements.txt" in diff:
+                pip_bin = ROOT_DIR / ".venv/bin/pip"
+                if pip_bin.exists():
+                    subprocess.run([str(pip_bin), "install", "-r", str(ROOT_DIR / "requirements.txt")], check=False, timeout=180)
+            if "nginx.conf" in diff:
+                nc_dst = Path("/etc/nginx/conf.d/yudansan_aliyun.conf")
+                if nc_dst.exists():
+                    nc_src = (ROOT_DIR / "nginx.conf").read_text(encoding="utf-8").replace("listen 80;", "listen 80 default_server;")
+                    nc_dst.write_text(nc_src, encoding="utf-8")
+                    subprocess.run(["nginx", "-t"], check=False)
+                    subprocess.run(["systemctl", "reload", "nginx"], check=False)
+
+    # Always schedule a graceful restart 1s later so the response returns cleanly
+    subprocess.Popen(
+        ["bash", "-c", "sleep 1 && systemctl restart yudansan-portal"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return {"ok": True, "restarting": True, "need_restart": need_restart, "repos": results}
+
+
 # ---------- Admin: Modules & Settings ----------
 @app.get("/api/admin/modules")
 def admin_list_modules(_: dict = Depends(require_admin)):

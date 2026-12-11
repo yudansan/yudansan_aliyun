@@ -174,6 +174,24 @@
           </div>
         </div>
 
+
+        <!-- 在线更新部署 -->
+        <div class="panel-card" id="panel-deploy" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">在线更新与重启部署</h2>
+              <p class="panel-desc">直接在云端拉取 yudansan_aliyun 与 th_map 最新代码并重启服务，无需 SSH 登录。</p>
+            </div>
+            <button type="button" class="btn-primary" id="deploy-trigger-btn">一键拉取并重启</button>
+          </div>
+          <div class="form-stack">
+            <p class="field-label">yudansan_aliyun：<span id="deploy-rev-portal">加载中...</span></p>
+            <p class="field-label">th_map：<span id="deploy-rev-thmap">加载中...</span></p>
+            <p class="form-error" id="deploy-error" hidden></p>
+            <p class="form-success" id="deploy-success" hidden></p>
+          </div>
+        </div>
+
         <!-- 修改密码 -->
         <div class="panel-card" id="panel-password" hidden>
           <div class="panel-header">
@@ -313,6 +331,6 @@
     </div>
   </div>
 
-  <script src="./assets/admin.js?v=30261211-2" defer></script>
+  <script src="./assets/admin.js?v=40261211-2" defer></script>
 </body>
 </html>

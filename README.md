@@ -19,7 +19,6 @@ yudansan_aliyun/
 ├─ index.html           # 门户欢迎页
 ├─ admin.html           # 在线管理后台
 ├─ monitor.html         # 云服务器监控页（/monitor/）
-├─ welcome/             # 独立 3D 樱花欢迎页（/welcome/，基于 Sakura Crossing）
 ├─ config.json          # 首次启动时的默认种子配置
 ├─ assets/
 │  ├─ style.css         # 浅色极简主题样式

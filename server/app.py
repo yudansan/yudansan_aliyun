@@ -63,9 +63,7 @@ app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=life
 async def cache_control_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/welcome/assets/"):
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif path.startswith("/assets/") or path.startswith("/th-map/assets/"):
+    if path.startswith("/assets/") or path.startswith("/th-map/assets/"):
         if request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
@@ -177,15 +175,9 @@ def require_admin(user: dict = Depends(require_user)) -> dict:
 # ---------- Page Routes ----------
 @app.get("/", include_in_schema=False)
 def serve_index():
-    return RedirectResponse(url="/welcome/", status_code=307)
+    return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
 
 
-@app.get("/portal", include_in_schema=False)
-def redirect_portal():
-    return RedirectResponse(url="/portal/", status_code=307)
-
-
-@app.get("/portal/", include_in_schema=False)
 @app.get("/index.html", include_in_schema=False)
 def serve_index_html():
     return FileResponse(str(ROOT_DIR / "index.html"), headers={"Cache-Control": "no-store"})
@@ -208,28 +200,6 @@ def serve_monitor():
     return FileResponse(str(ROOT_DIR / "monitor.html"), headers={"Cache-Control": "no-store"})
 
 
-# ---------- Standalone 3D Welcome Page ----------
-WELCOME_DIR = (ROOT_DIR / "welcome").resolve()
-if (WELCOME_DIR / "assets").exists():
-    app.mount("/welcome/assets", StaticFiles(directory=str(WELCOME_DIR / "assets")), name="welcome-assets")
-if (WELCOME_DIR / "audio").exists():
-    app.mount("/welcome/audio", StaticFiles(directory=str(WELCOME_DIR / "audio")), name="welcome-audio")
-
-
-@app.get("/welcome", include_in_schema=False)
-def redirect_welcome():
-    return RedirectResponse(url="/welcome/", status_code=307)
-
-
-@app.get("/welcome/", include_in_schema=False)
-@app.get("/welcome/index.html", include_in_schema=False)
-def serve_welcome():
-    index_file = WELCOME_DIR / "index.html"
-    if not index_file.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Welcome page not found")
-    return FileResponse(str(index_file), headers={"Cache-Control": "no-store"})
-
-
 # ---------- TH Map Pages & Data ----------
 def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: str = ""):
     root_dir = get_th_map_dir().resolve()
@@ -243,55 +213,29 @@ def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: s
     return FileResponse(str(target), headers={"Cache-Control": cache_control})
 
 
-def _require_th_map_access(user: dict | None, redirect_on_unauth: bool = False) -> RedirectResponse | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT status, visibility FROM modules WHERE id = 'mod-analytics' OR url = '/th-map/' ORDER BY (id = 'mod-analytics') DESC LIMIT 1"
-        ).fetchone()
-    if row:
-        if row["status"] == "disabled":
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="TH Map 模块已停用")
-        if row["visibility"] == "auth" and not user:
-            if redirect_on_unauth:
-                return RedirectResponse(url="/portal/", status_code=307)
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录后访问 TH Map")
-    return None
-
-
 @app.get("/th-map", include_in_schema=False)
-def redirect_th_map(user: dict | None = Depends(get_optional_user)):
-    redir = _require_th_map_access(user, redirect_on_unauth=True)
-    if redir:
-        return redir
+def redirect_th_map():
     return RedirectResponse(url="/th-map/", status_code=307)
 
 
 @app.get("/th-map/", include_in_schema=False)
 @app.get("/th-map/index.html", include_in_schema=False)
-def serve_th_map_index(user: dict | None = Depends(get_optional_user)):
-    redir = _require_th_map_access(user, redirect_on_unauth=True)
-    if redir:
-        return redir
+def serve_th_map_index():
     return _serve_th_map_file("index.html")
 
 
 @app.get("/th-map/transfers.html", include_in_schema=False)
-def serve_th_map_transfers(user: dict | None = Depends(get_optional_user)):
-    redir = _require_th_map_access(user, redirect_on_unauth=True)
-    if redir:
-        return redir
+def serve_th_map_transfers():
     return _serve_th_map_file("transfers.html")
 
 
 @app.get("/th-map/assets/{asset_path:path}", include_in_schema=False)
-def serve_th_map_asset(asset_path: str, user: dict | None = Depends(get_optional_user)):
-    _require_th_map_access(user)
+def serve_th_map_asset(asset_path: str):
     return _serve_th_map_file(asset_path, cache_control="no-cache", subdir="assets")
 
 
 @app.get("/th-map/data/{filename}", include_in_schema=False)
-def serve_th_map_data(filename: str, user: dict | None = Depends(get_optional_user)):
-    _require_th_map_access(user)
+def serve_th_map_data(filename: str):
     if filename not in {"servers.json", "transfer_flows.json"}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     data_dir = get_th_map_data_dir()
@@ -309,8 +253,7 @@ def serve_th_map_data(filename: str, user: dict | None = Depends(get_optional_us
 
 
 @app.get("/api/th-map/config")
-def get_th_map_config(user: dict | None = Depends(get_optional_user)):
-    _require_th_map_access(user)
+def get_th_map_config():
     with get_conn() as conn:
         row = conn.execute(
             "SELECT value FROM site_settings WHERE key = 'thMapDataBaseUrl'"

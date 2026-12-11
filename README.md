@@ -15,7 +15,7 @@
 ## 目录结构
 
 ```
-portal/
+yudansan_aliyun/
 ├─ index.html           # 门户欢迎页
 ├─ admin.html           # 在线管理后台
 ├─ config.json          # 首次启动时的默认种子配置
@@ -33,27 +33,96 @@ portal/
 └─ nginx.conf           # 宿主机 Nginx 反向代理参考配置
 ```
 
-## 云服务器部署与升级
+---
 
-### 1. Docker Compose 一键部署（推荐）
+## 云服务器部署说明
+
+### 方式一：Docker Compose 一键部署（推荐）
+
+#### A. 全新部署
 
 ```bash
-git pull
-# 建议先设置环境变量或 .env 中的 PORTAL_ADMIN_PASSWORD
+# 1. 拉取仓库
+git clone https://github.com/yudansan/yudansan_aliyun.git
+cd yudansan_aliyun
+
+# 2. （推荐）配置管理员初始密码与会话密钥
+cat > .env << 'EOF'
+PORTAL_ADMIN_USER=admin
+PORTAL_ADMIN_PASSWORD=请改为你的强密码
+PORTAL_SECRET_KEY=请改为随机长字符串
+EOF
+
+# 3. 构建并后台启动（监听宿主机 80 端口）
 docker compose up -d --build
 ```
 
-> **提示**：如果你之前使用纯静态 Nginx 容器占用着 `80` 端口，升级前请先停止旧容器：`docker rm -f cloud-portal`，再执行 `docker compose up -d --build`。
+#### B. 从旧版纯静态版升级
 
-### 2. 默认管理员账号
+如果你之前已经用纯静态 `Dockerfile` 启动了名为 `cloud-portal` 的容器并占用了 `80` 端口：
 
-首次启动且数据库为空时，系统会自动创建管理员账号：
-- 用户名：`admin`（可通过环境变量 `PORTAL_ADMIN_USER` 修改）
-- 初始密码：`Admin@123456`（可通过环境变量 `PORTAL_ADMIN_PASSWORD` 修改）
+```bash
+cd yudansan_aliyun
+git pull
 
-**首次登录后请立即在管理后台的「修改密码」页面更改初始密码。**
+# 停掉并移除旧版纯静态容器
+docker rm -f cloud-portal
 
-### 3. 本地开发调试
+# 启动新版（带 FastAPI + SQLite 账号系统）
+docker compose up -d --build
+```
+
+> **注意**：`PORTAL_ADMIN_USER` 和 `PORTAL_ADMIN_PASSWORD` 仅在首次启动（`data/portal.db` 尚不存在）时生效；后续请直接在网页后台修改密码或管理账号。
+
+---
+
+### 方式二：宿主机 Nginx 反向代理 + HTTPS（生产推荐）
+
+如果云服务器上已经运行了宿主机 Nginx（或需要配置域名与 HTTPS 证书）：
+
+1. 修改 `docker-compose.yml` 中的端口映射，改为仅监听本机回环地址，例如：
+   ```yaml
+   ports:
+     - "127.0.0.1:8000:80"
+   ```
+2. 重启容器：`docker compose up -d --build`。
+3. 参考 `nginx.conf` 配置宿主机 Nginx，将请求反代到 `http://127.0.0.1:8000`；如需后续接入其他子服务（如 `/th-map/`），可在同一个 `server` 块中继续追加 `location` 规则。
+4. 使用 Certbot 申请免费 HTTPS 证书：
+   ```bash
+   sudo certbot --nginx -d 你的域名
+   ```
+
+---
+
+### 阿里云安全组与防火墙检查
+
+- 确保阿里云控制台 **安全组入方向** 已放行 `80`（HTTP）端口；如启用 HTTPS，需同时放行 `443` 端口。
+- 若服务器开启了 `ufw` 或 `firewalld`，请确认对应端口已放行。
+
+### 默认管理员账号
+
+首次启动且数据库为空时，系统会自动创建管理员账号（未配置 `.env` 时使用以下默认值）：
+
+- 用户名：`admin`
+- 初始密码：`Admin@123456`
+
+**请务必在首次登录后，点击右上角「管理后台」→「修改密码」立即更改默认密码。**
+
+### 常用运维与备份命令
+
+```bash
+# 查看运行状态与日志
+docker compose ps
+docker compose logs -f --tail=100
+
+# 更新代码并重启（data/ 目录自动保留）
+git pull && docker compose up -d --build
+
+# 备份 SQLite 数据库（账号与模块配置均在此文件）
+cp data/portal.db data/portal.db.bak.$(date +%F)
+```
+
+### 本地开发调试
 
 ```bash
 pip install -r requirements.txt

@@ -243,29 +243,55 @@ def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: s
     return FileResponse(str(target), headers={"Cache-Control": cache_control})
 
 
+def _require_th_map_access(user: dict | None, redirect_on_unauth: bool = False) -> RedirectResponse | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT status, visibility FROM modules WHERE id = 'mod-analytics' OR url = '/th-map/' ORDER BY (id = 'mod-analytics') DESC LIMIT 1"
+        ).fetchone()
+    if row:
+        if row["status"] == "disabled":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="TH Map 模块已停用")
+        if row["visibility"] == "auth" and not user:
+            if redirect_on_unauth:
+                return RedirectResponse(url="/portal/", status_code=307)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录后访问 TH Map")
+    return None
+
+
 @app.get("/th-map", include_in_schema=False)
-def redirect_th_map():
+def redirect_th_map(user: dict | None = Depends(get_optional_user)):
+    redir = _require_th_map_access(user, redirect_on_unauth=True)
+    if redir:
+        return redir
     return RedirectResponse(url="/th-map/", status_code=307)
 
 
 @app.get("/th-map/", include_in_schema=False)
 @app.get("/th-map/index.html", include_in_schema=False)
-def serve_th_map_index():
+def serve_th_map_index(user: dict | None = Depends(get_optional_user)):
+    redir = _require_th_map_access(user, redirect_on_unauth=True)
+    if redir:
+        return redir
     return _serve_th_map_file("index.html")
 
 
 @app.get("/th-map/transfers.html", include_in_schema=False)
-def serve_th_map_transfers():
+def serve_th_map_transfers(user: dict | None = Depends(get_optional_user)):
+    redir = _require_th_map_access(user, redirect_on_unauth=True)
+    if redir:
+        return redir
     return _serve_th_map_file("transfers.html")
 
 
 @app.get("/th-map/assets/{asset_path:path}", include_in_schema=False)
-def serve_th_map_asset(asset_path: str):
+def serve_th_map_asset(asset_path: str, user: dict | None = Depends(get_optional_user)):
+    _require_th_map_access(user)
     return _serve_th_map_file(asset_path, cache_control="no-cache", subdir="assets")
 
 
 @app.get("/th-map/data/{filename}", include_in_schema=False)
-def serve_th_map_data(filename: str):
+def serve_th_map_data(filename: str, user: dict | None = Depends(get_optional_user)):
+    _require_th_map_access(user)
     if filename not in {"servers.json", "transfer_flows.json"}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     data_dir = get_th_map_data_dir()
@@ -283,7 +309,8 @@ def serve_th_map_data(filename: str):
 
 
 @app.get("/api/th-map/config")
-def get_th_map_config():
+def get_th_map_config(user: dict | None = Depends(get_optional_user)):
+    _require_th_map_access(user)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT value FROM site_settings WHERE key = 'thMapDataBaseUrl'"

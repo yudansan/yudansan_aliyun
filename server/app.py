@@ -219,10 +219,14 @@ def serve_welcome_gesture():
 
 @app.get("/admin", include_in_schema=False)
 @app.get("/admin.html", include_in_schema=False)
-@app.get("/portal/admin", include_in_schema=False)
-@app.get("/portal/admin.html", include_in_schema=False)
 def serve_admin():
     return FileResponse(str(ROOT_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/portal/admin", include_in_schema=False)
+@app.get("/portal/admin.html", include_in_schema=False)
+def redirect_portal_admin():
+    return RedirectResponse(url="/admin.html", status_code=307)
 
 
 @app.get("/monitor", include_in_schema=False)

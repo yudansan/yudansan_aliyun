@@ -327,6 +327,42 @@ def change_own_password(body: PasswordChangeRequest, user: dict = Depends(requir
     return {"ok": True}
 
 
+
+@app.get("/api/admin/th-map/status")
+def get_th_map_data_status(user: dict = Depends(require_admin)):
+    data_dir = get_th_map_data_dir()
+    files = {}
+    for name in ("servers.json", "transfer_flows.json"):
+        p = data_dir / name
+        if p.is_file():
+            st = p.stat()
+            files[name] = {"exists": True, "size": st.st_size, "mtime": int(st.st_mtime)}
+        else:
+            files[name] = {"exists": False, "size": 0, "mtime": 0}
+    return {"files": files}
+
+
+@app.put("/api/admin/th-map/data/{filename}")
+async def upload_th_map_data(filename: str, request: Request, user: dict = Depends(require_admin)):
+    if filename not in {"servers.json", "transfer_flows.json"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仅支持上传 servers.json 或 transfer_flows.json")
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不能为空")
+    try:
+        json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不是有效的 UTF-8 JSON")
+    data_dir = get_th_map_data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = data_dir / f".{filename}.tmp"
+    target_path = data_dir / filename
+    tmp_path.write_bytes(raw)
+    tmp_path.replace(target_path)
+    st = target_path.stat()
+    return {"ok": True, "filename": filename, "size": st.st_size, "mtime": int(st.st_mtime)}
+
+
 # ---------- Admin: Modules & Settings ----------
 @app.get("/api/admin/modules")
 def admin_list_modules(_: dict = Depends(require_admin)):

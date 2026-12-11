@@ -148,6 +148,32 @@
           </form>
         </div>
 
+
+        <!-- TH Map 数据上传 -->
+        <div class="panel-card" id="panel-thmap-data" hidden>
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">TH Map 数据上传</h2>
+              <p class="panel-desc">直接上传本地生成的 servers.json 与 transfer_flows.json，无需 FTP/SFTP，上传后立即生效。</p>
+            </div>
+          </div>
+          <div class="form-stack">
+            <div class="field">
+              <span class="field-label">servers.json（<span id="thmap-status-servers">检查中...</span>）</span>
+              <input type="file" id="thmap-file-servers" class="field-input" accept=".json,application/json" />
+            </div>
+            <div class="field">
+              <span class="field-label">transfer_flows.json（<span id="thmap-status-transfers">检查中...</span>）</span>
+              <input type="file" id="thmap-file-transfers" class="field-input" accept=".json,application/json" />
+            </div>
+            <p class="form-error" id="thmap-upload-error" hidden></p>
+            <p class="form-success" id="thmap-upload-success" hidden></p>
+            <div class="modal-actions">
+              <button type="button" class="btn-primary" id="thmap-upload-btn">上传并生效</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 修改密码 -->
         <div class="panel-card" id="panel-password" hidden>
           <div class="panel-header">
@@ -287,6 +313,6 @@
     </div>
   </div>
 
-  <script src="./assets/admin.js?v=20261211-2" defer></script>
+  <script src="./assets/admin.js?v=30261211-2" defer></script>
 </body>
 </html>

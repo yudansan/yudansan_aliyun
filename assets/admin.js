@@ -228,6 +228,24 @@ function closeUserModal() {
   document.getElementById("user-modal").hidden = true;
 }
 
+
+function fmtFileStatus(info) {
+  if (!info || !info.exists) return "未上传";
+  const kb = (info.size / 1024).toFixed(1);
+  const dt = new Date(info.mtime * 1000).toLocaleString("zh-CN", { hour12: false });
+  return `已上传 · ${kb} KB · ${dt}`;
+}
+
+async function refreshThMapStatus() {
+  try {
+    const res = await apiJson("/api/admin/th-map/status");
+    const sEl = document.getElementById("thmap-status-servers");
+    const tEl = document.getElementById("thmap-status-transfers");
+    if (sEl) sEl.textContent = fmtFileStatus(res.files?.["servers.json"]);
+    if (tEl) tEl.textContent = fmtFileStatus(res.files?.["transfer_flows.json"]);
+  } catch (_) {}
+}
+
 async function loadAdminData() {
   const portal = await apiJson("/api/portal");
   document.getElementById("set-siteTitle").value = portal.siteTitle || "";
@@ -247,6 +265,8 @@ async function loadAdminData() {
     cachedUsers = usrRes.users || [];
     renderModulesTable();
     renderUsersTable();
+    document.getElementById("panel-thmap-data").hidden = false;
+    await refreshThMapStatus();
   }
 }
 
@@ -408,6 +428,48 @@ document.addEventListener("DOMContentLoaded", () => {
       setMsg(okEl, "站点设置已保存，门户首页刷新即可生效。");
     } catch (err) {
       setMsg(errEl, err.message);
+    }
+  });
+
+
+  document.getElementById("thmap-upload-btn")?.addEventListener("click", async () => {
+    const errEl = document.getElementById("thmap-upload-error");
+    const okEl = document.getElementById("thmap-upload-success");
+    setMsg(errEl, "");
+    setMsg(okEl, "");
+    const fServers = document.getElementById("thmap-file-servers")?.files?.[0];
+    const fTransfers = document.getElementById("thmap-file-transfers")?.files?.[0];
+    if (!fServers && !fTransfers) {
+      setMsg(errEl, "请至少选择一个 JSON 文件");
+      return;
+    }
+    const btn = document.getElementById("thmap-upload-btn");
+    btn.disabled = true;
+    try {
+      const tasks = [];
+      for (const [name, file] of [["servers.json", fServers], ["transfer_flows.json", fTransfers]]) {
+        if (!file) continue;
+        const text = await file.text();
+        tasks.push(
+          fetch(`/api/admin/th-map/data/${name}`, {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: text,
+          }).then(async (r) => {
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.detail || `${name} 上传失败 (${r.status})`);
+            return name;
+          })
+        );
+      }
+      const done = await Promise.all(tasks);
+      await refreshThMapStatus();
+      setMsg(okEl, `上传成功：${done.join("、")}，数据监控看板已立即生效。`);
+    } catch (err) {
+      setMsg(errEl, err.message);
+    } finally {
+      btn.disabled = false;
     }
   });
 

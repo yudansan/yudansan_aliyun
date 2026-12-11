@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from server.auth import (
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
+    LoginRateLimiter,
     create_session_token,
     get_secret_key,
     hash_password,
@@ -29,6 +30,7 @@ from server.monitor import SAMPLE_INTERVAL_SECONDS, monitor_service
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 SECRET_KEY: bytes = b""
+login_limiter = LoginRateLimiter()
 
 
 async def _monitor_sampler_loop() -> None:
@@ -72,6 +74,11 @@ async def cache_control_headers(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Vary"] = "Cookie"
+
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return response
 
 
@@ -314,9 +321,43 @@ def get_portal(user: dict | None = Depends(get_optional_user)):
 
 
 # ---------- Auth API ----------
+def _get_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    xri = request.headers.get("x-real-ip", "").strip()
+    if xri:
+        return xri
+    return request.client.host if request.client else "unknown"
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if proto:
+        return proto == "https"
+    return request.url.scheme == "https"
+
+
+def _format_wait_seconds(seconds: int) -> str:
+    if seconds >= 60:
+        mins, secs = divmod(seconds, 60)
+        return f"{mins} 分 {secs} 秒" if secs else f"{mins} 分钟"
+    return f"{seconds} 秒"
+
+
 @app.post("/api/auth/login")
-def login(body: LoginRequest, response: Response):
+def login(body: LoginRequest, request: Request, response: Response):
     username = body.username.strip()
+    client_ip = _get_client_ip(request)
+
+    locked_rem = login_limiter.check_locked(client_ip, username)
+    if locked_rem > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"登录尝试过于频繁，请在 {_format_wait_seconds(locked_rem)}后重试",
+            headers={"Retry-After": str(locked_rem)},
+        )
+
     with get_conn() as conn:
         row = conn.execute(
             "SELECT id, username, display_name, password_hash, role, is_active FROM users WHERE username = ?",
@@ -324,11 +365,19 @@ def login(body: LoginRequest, response: Response):
         ).fetchone()
 
     if not row or not verify_password(body.password, row["password_hash"]):
+        locked_for = login_limiter.record_failure(client_ip, username)
+        if locked_for > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"连续登录失败次数过多，已暂时锁定，请在 {_format_wait_seconds(locked_for)}后重试",
+                headers={"Retry-After": str(locked_for)},
+            )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
 
     if not row["is_active"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="该账号已被禁用，请联系管理员")
 
+    login_limiter.record_success(client_ip, username)
     token = create_session_token(row["id"], row["username"], row["role"], SECRET_KEY)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -336,6 +385,7 @@ def login(body: LoginRequest, response: Response):
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
         samesite="lax",
+        secure=_is_https_request(request),
         path="/",
     )
     return {
@@ -349,8 +399,13 @@ def login(body: LoginRequest, response: Response):
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+def logout(request: Request, response: Response):
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=_is_https_request(request),
+        samesite="lax",
+    )
     return {"ok": True}
 
 

@@ -91,3 +91,82 @@ def verify_session_token(token: str, secret_key: bytes) -> dict | None:
         return payload
     except Exception:
         return None
+
+
+import threading
+
+
+class LoginRateLimiter:
+    """基于滑动窗口与冷却锁定的内存级防暴力破解限流器。"""
+
+    def __init__(
+        self,
+        window_seconds: int = 300,
+        lock_seconds: int = 600,
+        max_acct_attempts: int = 5,
+        max_user_attempts: int = 10,
+        max_ip_attempts: int = 15,
+    ) -> None:
+        self.window_seconds = window_seconds
+        self.lock_seconds = lock_seconds
+        self.max_acct_attempts = max_acct_attempts
+        self.max_user_attempts = max_user_attempts
+        self.max_ip_attempts = max_ip_attempts
+        self._lock = threading.Lock()
+        self._failures: dict[str, list[float]] = {}
+        self._locked_until: dict[str, float] = {}
+
+    def _keys(self, ip: str, username: str) -> tuple[str, str, str]:
+        norm_user = username.strip().lower()
+        return (
+            f"acct:{ip}:{norm_user}",
+            f"user:{norm_user}",
+            f"ip:{ip}",
+        )
+
+    def _prune(self, key: str, now: float) -> list[float]:
+        cutoff = now - self.window_seconds
+        items = [t for t in self._failures.get(key, []) if t > cutoff]
+        if items:
+            self._failures[key] = items
+        else:
+            self._failures.pop(key, None)
+        return items
+
+    def check_locked(self, ip: str, username: str) -> int:
+        now = time.time()
+        with self._lock:
+            max_rem = 0
+            for key in self._keys(ip, username):
+                until = self._locked_until.get(key, 0.0)
+                if until > now:
+                    max_rem = max(max_rem, int(until - now) + 1)
+                elif key in self._locked_until:
+                    self._locked_until.pop(key, None)
+            return max_rem
+
+    def record_failure(self, ip: str, username: str) -> int:
+        now = time.time()
+        limits = (
+            (self._keys(ip, username)[0], self.max_acct_attempts),
+            (self._keys(ip, username)[1], self.max_user_attempts),
+            (self._keys(ip, username)[2], self.max_ip_attempts),
+        )
+        with self._lock:
+            locked_for = 0
+            for key, limit in limits:
+                items = self._prune(key, now)
+                items.append(now)
+                self._failures[key] = items
+                if len(items) >= limit:
+                    self._locked_until[key] = now + self.lock_seconds
+                    self._failures.pop(key, None)
+                    locked_for = self.lock_seconds
+            return locked_for
+
+    def record_success(self, ip: str, username: str) -> None:
+        acct_key, user_key, _ = self._keys(ip, username)
+        with self._lock:
+            for key in (acct_key, user_key):
+                self._failures.pop(key, None)
+                self._locked_until.pop(key, None)

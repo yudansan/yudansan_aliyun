@@ -32,13 +32,20 @@
   curl -fsS http://127.0.0.1/api/health
   ```
 
-## 2. 上传 TH Map 数据文件（FTP / SFTP）
+## 2. 上传 TH Map 数据文件（API 自动推送 / FTP / SFTP）
 
 - [ ] 确认数据目录已自动创建：`yudansan_aliyun/data/th_map/`（对应容器内 `/app/data/th_map`）。
-- [ ] 在本地生成最新数据后，通过 FTP / SFTP 将以下两个文件上传至 `yudansan_aliyun/data/th_map/`（**无需重启容器**）：
-  - `servers.json`
-  - `transfer_flows.json`
-- [ ] （可选）配置本地定时同步脚本（如 `scp` / `sftp` / `rclone`），每日刷新后自动推送上述两个 JSON 文件。
+- [ ] **方式 A：通过 `th_map` 推送脚本自动上传（推荐，已接入 `TH-Map-DailyRefresh`）**：
+  - 在本地 `th_map` 目录参考 `portal_upload.example.json` 配置好 `portal_upload.json`（目标地址与管理员账号密码）。
+  - 每日 `.\refresh.ps1` 完成后会自动调用 `.\scripts\upload_portal.ps1`，通过 `PUT /api/admin/th-map/data/{servers.json,transfer_flows.json}` 推送至云端。
+  - 若服务端更新重启后本地已有最新产物，**无需重新跑数数取数**，直接补传一次即可：
+    ```powershell
+    cd th_map
+    git pull
+    .\scripts\upload_portal.ps1
+    ```
+- [ ] **方式 B：手动 FTP / SFTP 上传**（**无需重启容器**）：
+  - 将本地生成的 `servers.json` 与 `transfer_flows.json` 上传至 `yudansan_aliyun/data/th_map/`。
 
 ## 3. 页面与后台配置验证
 

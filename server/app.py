@@ -36,6 +36,18 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=lifespan)
 
+
+@app.middleware("http")
+async def assets_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/assets/"):
+        if request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 # Mount static assets
 ASSETS_DIR = ROOT_DIR / "assets"
 if ASSETS_DIR.exists():

@@ -4045,12 +4045,6 @@ void main() {
         <p class="menu-description pause-only">
           漫游已暂停，可调整背景音乐音量，继续探索或返回服务导航门户。
         </p>
-        <div class="portal-links start-only">
-          <a href="/portal/">服务导航</a>
-          <a href="/monitor/">服务器监控</a>
-          <a href="/th-map/">TH 态势图</a>
-          <a href="/admin.html">管理后台</a>
-        </div>
         <div class="control-strip">
           <span><b>WASD</b> 移动</span>
           <span><b>Mouse</b> 视角</span>

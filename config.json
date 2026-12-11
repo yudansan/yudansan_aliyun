@@ -1,0 +1,45 @@
+{
+  "siteTitle": "服务导航入口",
+  "brandName": "Cloud Portal",
+  "headline": "欢迎访问外部服务入口",
+  "subtitle": "统一入口门户，当前处于初始化阶段。后续新增的数据看板、业务工具与内部服务将陆续接入此处。",
+  "footerNote": "Cloud Entry Portal · Ready for Nginx / Docker",
+  "modules": [
+    {
+      "id": "mod-analytics",
+      "name": "数据监控看板",
+      "tag": "预留入口",
+      "status": "reserved",
+      "description": "用于接入各类业务态势监控、指标看板与数据分析页面。",
+      "url": "",
+      "hint": "可在 config.json 中配置 url 并把 status 改为 active 即可启用"
+    },
+    {
+      "id": "mod-tools",
+      "name": "实用工具集",
+      "tag": "预留入口",
+      "status": "reserved",
+      "description": "用于挂载日常运维、数据查询或自动化辅助工具。",
+      "url": "",
+      "hint": "支持内部路径（如 /tools/）或外部 HTTPS 链接"
+    },
+    {
+      "id": "mod-docs",
+      "name": "文档与接口",
+      "tag": "预留入口",
+      "status": "reserved",
+      "description": "用于放置团队文档站点、API 参考或使用说明。",
+      "url": "",
+      "hint": "可通过 Nginx 反向代理统一挂载到同域名下"
+    },
+    {
+      "id": "mod-custom",
+      "name": "自定义扩展模块",
+      "tag": "待配置",
+      "status": "reserved",
+      "description": "预留扩展槽位，按需新增任意 Web 应用或微服务入口。",
+      "url": "",
+      "hint": "在 config.json 的 modules 数组中追加或修改条目"
+    }
+  ]
+}

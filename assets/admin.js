@@ -4,6 +4,8 @@ let cachedUsers = [];
 
 async function apiJson(url, options = {}) {
   const res = await fetch(url, {
+    cache: "no-store",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options
   });

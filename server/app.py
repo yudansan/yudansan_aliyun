@@ -38,13 +38,18 @@ app = FastAPI(title="Cloud Portal", docs_url=None, redoc_url=None, lifespan=life
 
 
 @app.middleware("http")
-async def assets_cache_headers(request: Request, call_next):
+async def cache_control_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/assets/"):
+    path = request.url.path
+    if path.startswith("/assets/"):
         if request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["Cache-Control"] = "no-cache"
+    elif path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Vary"] = "Cookie"
     return response
 
 

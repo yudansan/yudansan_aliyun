@@ -97,8 +97,8 @@ function renderAuthHeader(user) {
   logoutBtn.id = "logout-btn";
   logoutBtn.textContent = "退出";
   logoutBtn.addEventListener("click", async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    await loadPortal();
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    window.location.reload();
   });
   container.appendChild(logoutBtn);
 }
@@ -207,7 +207,10 @@ function renderPortal(config) {
 
 async function loadPortal() {
   try {
-    const res = await fetch("/api/portal", { cache: "no-store" });
+    const res = await fetch(`/api/portal?_t=${Date.now()}`, {
+      cache: "no-store",
+      credentials: "same-origin"
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     renderPortal(data);
@@ -236,6 +239,7 @@ async function handleLoginSubmit(e) {
   try {
     const res = await fetch("/api/auth/login", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password })
     });
@@ -245,7 +249,7 @@ async function handleLoginSubmit(e) {
     }
     document.getElementById("login-password").value = "";
     closeLoginModal();
-    await loadPortal();
+    window.location.reload();
   } catch (err) {
     errEl.textContent = err.message || "登录失败";
     errEl.hidden = false;

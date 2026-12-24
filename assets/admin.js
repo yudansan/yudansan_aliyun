@@ -241,8 +241,10 @@ async function refreshThMapStatus() {
     const res = await apiJson("/api/admin/th-map/status");
     const sEl = document.getElementById("thmap-status-servers");
     const tEl = document.getElementById("thmap-status-transfers");
+    const aEl = document.getElementById("thmap-status-schedule");
     if (sEl) sEl.textContent = fmtFileStatus(res.files?.["servers.json"]);
     if (tEl) tEl.textContent = fmtFileStatus(res.files?.["transfer_flows.json"]);
+    if (aEl) aEl.textContent = fmtFileStatus(res.files?.["activity_schedule.json"]);
   } catch (_) {}
 }
 
@@ -501,7 +503,8 @@ document.addEventListener("DOMContentLoaded", () => {
     setMsg(okEl, "");
     const fServers = document.getElementById("thmap-file-servers")?.files?.[0];
     const fTransfers = document.getElementById("thmap-file-transfers")?.files?.[0];
-    if (!fServers && !fTransfers) {
+    const fSchedule = document.getElementById("thmap-file-schedule")?.files?.[0];
+    if (!fServers && !fTransfers && !fSchedule) {
       setMsg(errEl, "请至少选择一个 JSON 文件");
       return;
     }
@@ -509,7 +512,7 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.disabled = true;
     try {
       const tasks = [];
-      for (const [name, file] of [["servers.json", fServers], ["transfer_flows.json", fTransfers]]) {
+      for (const [name, file] of [["servers.json", fServers], ["transfer_flows.json", fTransfers], ["activity_schedule.json", fSchedule]]) {
         if (!file) continue;
         const text = await file.text();
         tasks.push(

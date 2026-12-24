@@ -241,6 +241,9 @@ def serve_monitor():
 
 
 # ---------- TH Map Pages & Data ----------
+TH_MAP_ALLOWED_DATA_FILES = ("servers.json", "transfer_flows.json", "activity_schedule.json")
+TH_MAP_ALLOWED_DATA_SET = frozenset(TH_MAP_ALLOWED_DATA_FILES)
+
 def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: str = ""):
     root_dir = get_th_map_dir().resolve()
     base_dir = (root_dir / subdir).resolve() if subdir else root_dir
@@ -285,12 +288,12 @@ def serve_th_map_index(user: dict | None = Depends(get_optional_user)):
     return _serve_th_map_file("index.html")
 
 
-@app.get("/th-map/transfers.html", include_in_schema=False)
-def serve_th_map_transfers(user: dict | None = Depends(get_optional_user)):
+@app.get("/th-map/schedule.html", include_in_schema=False)
+def serve_th_map_schedule(user: dict | None = Depends(get_optional_user)):
     redir = _require_th_map_access(user, redirect_on_unauth=True)
     if redir:
         return redir
-    return _serve_th_map_file("transfers.html")
+    return _serve_th_map_file("schedule.html")
 
 
 @app.get("/th-map/assets/{asset_path:path}", include_in_schema=False)
@@ -302,7 +305,7 @@ def serve_th_map_asset(asset_path: str, user: dict | None = Depends(get_optional
 @app.get("/th-map/data/{filename}", include_in_schema=False)
 def serve_th_map_data(filename: str, user: dict | None = Depends(get_optional_user)):
     _require_th_map_access(user)
-    if filename not in {"servers.json", "transfer_flows.json"}:
+    if filename not in TH_MAP_ALLOWED_DATA_SET:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     data_dir = get_th_map_data_dir()
     file_path = data_dir / filename
@@ -331,6 +334,10 @@ def get_th_map_config(user: dict | None = Depends(get_optional_user)):
         "dataBaseUrl": base_url,
         "serversUrl": f"{base_url}/servers.json",
         "transferFlowsUrl": f"{base_url}/transfer_flows.json",
+        "activityScheduleUrl": f"{base_url}/activity_schedule.json",
+        "activityScheduleEnabled": True,
+        "scheduleEnabled": True,
+        "scheduleUrl": f"{base_url}/activity_schedule.json",
         "dataDir": str(get_th_map_data_dir()),
     }
 
@@ -522,7 +529,7 @@ def change_own_password(body: PasswordChangeRequest, user: dict = Depends(requir
 def get_th_map_data_status(user: dict = Depends(require_admin)):
     data_dir = get_th_map_data_dir()
     files = {}
-    for name in ("servers.json", "transfer_flows.json"):
+    for name in TH_MAP_ALLOWED_DATA_FILES:
         p = data_dir / name
         if p.is_file():
             st = p.stat()
@@ -534,8 +541,8 @@ def get_th_map_data_status(user: dict = Depends(require_admin)):
 
 @app.put("/api/admin/th-map/data/{filename}")
 async def upload_th_map_data(filename: str, request: Request, user: dict = Depends(require_admin)):
-    if filename not in {"servers.json", "transfer_flows.json"}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仅支持上传 servers.json 或 transfer_flows.json")
+    if filename not in TH_MAP_ALLOWED_DATA_SET:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仅支持上传 servers.json、transfer_flows.json 或 activity_schedule.json")
     raw = await request.body()
     if not raw:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不能为空")

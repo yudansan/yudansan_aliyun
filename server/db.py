@@ -173,9 +173,9 @@ def init_db() -> None:
                 UPDATE modules
                 SET tag = 'TH 生图监控',
                     status = 'active',
-                    description = 'TH 合服后主服态势监控：本周 PvP 烈度、DAU 两周同比、服务器实力与转服聚类。',
+                    description = 'TH 合服后主服态势监控：本周 PvP 烈度、DAU 两周同比、服务器实力与全服活动排期。',
                     url = '/th-map/',
-                    hint = '数据文件 servers.json / transfer_flows.json 可定期上传至服务器 data/th_map 目录'
+                    hint = '数据文件 servers.json / transfer_flows.json / activity_schedule.json 可定期上传至服务器 data/th_map 目录'
                 WHERE id = 'mod-analytics' AND status = 'reserved' AND (url IS NULL OR url = '')
                 """
             )

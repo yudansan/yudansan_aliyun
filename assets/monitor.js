@@ -148,7 +148,7 @@ function renderSystemKv(data) {
   const portal = data.portal || {};
   const th = portal.th_map_files || {};
 
-  const thSummary = ["servers.json", "transfer_flows.json"]
+  const thSummary = ["servers.json", "transfer_flows.json", "activity_schedule.json"]
     .map((f) => `${f.replace(".json", "")}: ${th[f]?.exists ? formatBytes(th[f].size) : "未上传"}`)
     .join(" · ");
 

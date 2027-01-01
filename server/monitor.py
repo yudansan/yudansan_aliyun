@@ -327,7 +327,7 @@ class ServerMonitor:
 
         th_dir = get_th_map_data_dir()
         th_files = {}
-        for name in ("servers.json", "transfer_flows.json", "activity_schedule.json"):
+        for name in ("servers.json", "transfer_flows.json", "activity_schedule.json", "world_boss_index.json", "kvk_world_boss_index.json"):
             fp = th_dir / name
             th_files[name] = {
                 "exists": fp.is_file(),

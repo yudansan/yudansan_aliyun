@@ -138,7 +138,7 @@ uvicorn server.app:app --reload --port 8000
 
 ## TH Map（主服态势图）接入与数据配置
 
-本项目不内嵌 `th_map` 源码，而是通过外部目录挂载/引用独立的 `th_map` 仓库（默认读取同级目录 `../th_map`，或通过 `TH_MAP_DIR` / `TH_MAP_HOST_DIR` 指定），并挂载在 `/th-map/`（态势图）与 `/th-map/schedule.html`（全服活动排期表；原转服聚类独立页已下线）。
+本项目不内嵌 `th_map` 源码，而是通过外部目录挂载/引用独立的 `th_map` 仓库（默认读取同级目录 `../th_map`，或通过 `TH_MAP_DIR` / `TH_MAP_HOST_DIR` 指定），并挂载在 `/th-map/`（态势图）、`/th-map/schedule.html`（全服活动排期表）与 `/th-map/queries.html`（数据查询中心：普通与 KVK 世界 BOSS 排行榜）。
 
 ### 1. 云服务器目录准备
 
@@ -157,6 +157,8 @@ docker compose up -d --build
   - `servers.json`
   - `transfer_flows.json`
   - `activity_schedule.json`
+  - `world_boss_index.json` + `world_boss/<YYYY-MM-DD>.json`（增量 Gzip 上传，自动清理窗口外旧日榜）
+  - `kvk_world_boss_index.json` + `kvk_world_boss/<YYYY-MM-DD>.json`（增量 Gzip 上传，自动清理窗口外旧日榜）
 
 ### 3. 数据地址配置
 

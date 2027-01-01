@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gzip
+import hashlib
+import io
 import json
 import os
 import subprocess
@@ -9,6 +12,7 @@ import urllib.request
 import re
 import secrets
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -241,8 +245,81 @@ def serve_monitor():
 
 
 # ---------- TH Map Pages & Data ----------
-TH_MAP_ALLOWED_DATA_FILES = ("servers.json", "transfer_flows.json", "activity_schedule.json")
+TH_MAP_CORE_DATA_FILES = ("servers.json", "transfer_flows.json", "activity_schedule.json")
+TH_MAP_QUERY_INDEX_FILES = ("world_boss_index.json", "kvk_world_boss_index.json")
+TH_MAP_ALLOWED_DATA_FILES = TH_MAP_CORE_DATA_FILES + TH_MAP_QUERY_INDEX_FILES
 TH_MAP_ALLOWED_DATA_SET = frozenset(TH_MAP_ALLOWED_DATA_FILES)
+TH_MAP_QUERY_SUBDIRS = ("world_boss", "kvk_world_boss")
+TH_MAP_QUERY_INDEX_TO_SUBDIR = {
+    "world_boss_index.json": "world_boss",
+    "kvk_world_boss_index.json": "kvk_world_boss",
+}
+TH_MAP_QUERY_DAILY_RE = re.compile(r"^(world_boss|kvk_world_boss)/(\d{4}-\d{2}-\d{2})\.json$")
+TH_MAP_MAX_UPLOAD_BYTES = 32 * 1024 * 1024
+
+
+def _normalize_th_map_data_relpath(rel_path: str) -> str | None:
+    if not isinstance(rel_path, str):
+        return None
+    p = rel_path.strip()
+    if not p or p.startswith("/") or "\\" in p or "\x00" in p or ".." in p.split("/"):
+        return None
+    if p in TH_MAP_ALLOWED_DATA_SET:
+        return p
+    m = TH_MAP_QUERY_DAILY_RE.fullmatch(p)
+    if not m:
+        return None
+    try:
+        d = date.fromisoformat(m.group(2))
+    except ValueError:
+        return None
+    if d.isoformat() != m.group(2):
+        return None
+    return p
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _stat_th_map_file(path: Path) -> dict:
+    if path.is_file() and not path.is_symlink():
+        st = path.stat()
+        return {
+            "exists": True,
+            "size": st.st_size,
+            "mtime": int(st.st_mtime),
+            "sha256": _file_sha256(path),
+        }
+    return {"exists": False, "size": 0, "mtime": 0, "sha256": ""}
+
+
+def _gunzip_bounded(raw: bytes, max_bytes: int) -> bytes:
+    out = bytearray()
+    with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as gz:
+        while True:
+            chunk = gz.read(65536)
+            if not chunk:
+                break
+            out.extend(chunk)
+            if len(out) > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="解压后文件内容超过大小上限",
+                )
+    return bytes(out)
+
+
+def _reject_json_const(value: str):
+    raise ValueError(f"invalid JSON constant: {value}")
+
 
 def _serve_th_map_file(rel_path: str, cache_control: str = "no-store", subdir: str = ""):
     root_dir = get_th_map_dir().resolve()
@@ -296,28 +373,37 @@ def serve_th_map_schedule(user: dict | None = Depends(get_optional_user)):
     return _serve_th_map_file("schedule.html")
 
 
+@app.get("/th-map/queries.html", include_in_schema=False)
+def serve_th_map_queries(user: dict | None = Depends(get_optional_user)):
+    redir = _require_th_map_access(user, redirect_on_unauth=True)
+    if redir:
+        return redir
+    return _serve_th_map_file("queries.html")
+
+
 @app.get("/th-map/assets/{asset_path:path}", include_in_schema=False)
 def serve_th_map_asset(asset_path: str, user: dict | None = Depends(get_optional_user)):
     _require_th_map_access(user)
     return _serve_th_map_file(asset_path, cache_control="no-cache", subdir="assets")
 
 
-@app.get("/th-map/data/{filename}", include_in_schema=False)
-def serve_th_map_data(filename: str, user: dict | None = Depends(get_optional_user)):
+@app.get("/th-map/data/{filepath:path}", include_in_schema=False)
+def serve_th_map_data(filepath: str, user: dict | None = Depends(get_optional_user)):
     _require_th_map_access(user)
-    if filename not in TH_MAP_ALLOWED_DATA_SET:
+    norm = _normalize_th_map_data_relpath(filepath)
+    if not norm:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    data_dir = get_th_map_data_dir()
-    file_path = data_dir / filename
-    if not file_path.is_file():
+    data_dir = get_th_map_data_dir().resolve()
+    file_path = (data_dir / norm).resolve()
+    if not file_path.is_relative_to(data_dir) or file_path.is_symlink() or not file_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"数据文件 {filename} 尚未上传，请上传至服务器目录 {data_dir}",
+            detail=f"数据文件 {norm} 尚未上传，请上传至服务器目录 {data_dir}",
         )
     return FileResponse(
         str(file_path),
         media_type="application/json",
-        headers={"Cache-Control": "no-store, max-age=0"},
+        headers={"Cache-Control": "no-cache"},
     )
 
 
@@ -338,6 +424,10 @@ def get_th_map_config(user: dict | None = Depends(get_optional_user)):
         "activityScheduleEnabled": True,
         "scheduleEnabled": True,
         "scheduleUrl": f"{base_url}/activity_schedule.json",
+        "queriesEnabled": True,
+        "queriesUrl": "/th-map/queries.html",
+        "worldBossIndexUrl": f"{base_url}/world_boss_index.json",
+        "kvkWorldBossIndexUrl": f"{base_url}/kvk_world_boss_index.json",
         "dataDir": str(get_th_map_data_dir()),
     }
 
@@ -527,37 +617,90 @@ def change_own_password(body: PasswordChangeRequest, user: dict = Depends(requir
 
 @app.get("/api/admin/th-map/status")
 def get_th_map_data_status(user: dict = Depends(require_admin)):
-    data_dir = get_th_map_data_dir()
-    files = {}
-    for name in TH_MAP_ALLOWED_DATA_FILES:
-        p = data_dir / name
-        if p.is_file():
-            st = p.stat()
-            files[name] = {"exists": True, "size": st.st_size, "mtime": int(st.st_mtime)}
-        else:
-            files[name] = {"exists": False, "size": 0, "mtime": 0}
-    return {"files": files}
+    data_dir = get_th_map_data_dir().resolve()
+    files = {name: _stat_th_map_file(data_dir / name) for name in TH_MAP_ALLOWED_DATA_FILES}
+    query_files = {}
+    for subdir in TH_MAP_QUERY_SUBDIRS:
+        sub_path = data_dir / subdir
+        if sub_path.is_dir() and not sub_path.is_symlink():
+            for fp in sorted(sub_path.iterdir(), key=lambda x: x.name):
+                rel = f"{subdir}/{fp.name}"
+                if _normalize_th_map_data_relpath(rel) and fp.is_file() and not fp.is_symlink():
+                    query_files[rel] = _stat_th_map_file(fp)
+    return {"files": files, "queryFiles": query_files}
 
 
-@app.put("/api/admin/th-map/data/{filename}")
-async def upload_th_map_data(filename: str, request: Request, user: dict = Depends(require_admin)):
-    if filename not in TH_MAP_ALLOWED_DATA_SET:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仅支持上传 servers.json、transfer_flows.json 或 activity_schedule.json")
+@app.put("/api/admin/th-map/data/{filepath:path}")
+async def upload_th_map_data(filepath: str, request: Request, user: dict = Depends(require_admin)):
+    norm = _normalize_th_map_data_relpath(filepath)
+    if not norm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="不允许上传该路径（仅支持核心三文件及 world_boss / kvk_world_boss 索引与日榜 JSON）",
+        )
     raw = await request.body()
     if not raw:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不能为空")
+    if len(raw) > TH_MAP_MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="上传内容超过 32MB 限制")
+    enc = (request.headers.get("content-encoding") or "").strip().lower()
+    if enc == "gzip":
+        try:
+            raw = _gunzip_bounded(raw, TH_MAP_MAX_UPLOAD_BYTES)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Gzip 解压失败")
+    elif enc and enc != "identity":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"不支持的 Content-Encoding: {enc}")
+    if not raw:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不能为空")
     try:
-        json.loads(raw.decode("utf-8"))
+        parsed = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_const)
     except Exception:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件内容不是有效的 UTF-8 JSON")
-    data_dir = get_th_map_data_dir()
+
+    data_dir = get_th_map_data_dir().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = data_dir / f".{filename}.tmp"
-    target_path = data_dir / filename
-    tmp_path.write_bytes(raw)
-    tmp_path.replace(target_path)
+    target_path = (data_dir / norm).resolve()
+    if not target_path.is_relative_to(data_dir):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="非法路径")
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.parent / f".{target_path.name}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp_path.write_bytes(raw)
+        tmp_path.replace(target_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    pruned: list[str] = []
+    if norm in TH_MAP_QUERY_INDEX_TO_SUBDIR and isinstance(parsed, dict) and isinstance(parsed.get("days"), list):
+        keep_dates = set()
+        for item in parsed["days"]:
+            if isinstance(item, dict) and isinstance(item.get("date"), str):
+                d_str = item["date"].strip()
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d_str):
+                    keep_dates.add(d_str)
+        if keep_dates:
+            sub_name = TH_MAP_QUERY_INDEX_TO_SUBDIR[norm]
+            sub_dir = data_dir / sub_name
+            if sub_dir.is_dir() and not sub_dir.is_symlink():
+                for fp in list(sub_dir.iterdir()):
+                    m = TH_MAP_QUERY_DAILY_RE.fullmatch(f"{sub_name}/{fp.name}")
+                    if m and m.group(2) not in keep_dates and fp.is_file() and not fp.is_symlink():
+                        fp.unlink(missing_ok=True)
+                        pruned.append(f"{sub_name}/{fp.name}")
+
     st = target_path.stat()
-    return {"ok": True, "filename": filename, "size": st.st_size, "mtime": int(st.st_mtime)}
+    return {
+        "ok": True,
+        "filename": norm,
+        "size": st.st_size,
+        "mtime": int(st.st_mtime),
+        "sha256": _file_sha256(target_path),
+        "pruned": pruned,
+    }
 
 
 

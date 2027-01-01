@@ -388,7 +388,7 @@ def serve_th_map_asset(asset_path: str, user: dict | None = Depends(get_optional
 
 
 @app.get("/th-map/data/{filepath:path}", include_in_schema=False)
-def serve_th_map_data(filepath: str, user: dict | None = Depends(get_optional_user)):
+def serve_th_map_data(filepath: str, request: Request, user: dict | None = Depends(get_optional_user)):
     _require_th_map_access(user)
     norm = _normalize_th_map_data_relpath(filepath)
     if not norm:
@@ -400,10 +400,17 @@ def serve_th_map_data(filepath: str, user: dict | None = Depends(get_optional_us
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"数据文件 {norm} 尚未上传，请上传至服务器目录 {data_dir}",
         )
+    st = file_path.stat()
+    etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+    inm = request.headers.get("if-none-match", "")
+    if inm:
+        tokens = [t.strip() for t in inm.split(",")]
+        if "*" in tokens or etag in tokens or etag[2:] in tokens or any(t.lstrip("W/") == etag[2:] for t in tokens):
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "no-cache"})
     return FileResponse(
         str(file_path),
         media_type="application/json",
-        headers={"Cache-Control": "no-cache"},
+        headers={"Cache-Control": "no-cache", "ETag": etag},
     )
 
 
